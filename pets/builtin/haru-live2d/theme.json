@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "id": "haru-live2d",
+  "displayName": "Haru Live2D",
+  "version": "0.1.0",
+  "author": "Live2D sample / Desktop Buddy wrapper",
+  "type": "human",
+  "renderer": "live2d",
+  "description": "用于验证 Live2D 主题链路的 Cubism 4 样例角色。",
+  "layout": {
+    "defaultSize": 100,
+    "minSize": 35,
+    "maxSize": 160,
+    "anchor": "bottomCenter",
+    "preferredDock": "bottomRight"
+  },
+  "model": {
+    "core": "assets/live2d-spike/live2dcubismcore.min.js",
+    "model3": "assets/live2d-spike/model/model.model3.json",
+    "preview": "assets/live2d-spike/model/model.model3.json"
+  },
+  "colors": {
+    "swatches": ["#6f76ff", "#1d2030", "#f4edff"],
+    "cssClass": "pet-haru-live2d"
+  },
+  "capabilities": {
+    "idleMotion": true,
+    "attention": true,
+    "touchReaction": true,
+    "dragReaction": false,
+    "lifeRoutine": true,
+    "ambientMood": true,
+    "optionalCare": ["play", "rest"],
+    "aiExpression": true,
+    "lookAtCursor": true,
+    "audioFeedback": false
+  },
+  "motions": {
+    "idleMotion": { "default": "Idle", "sleepy": "Idle" },
+    "attention": { "cursorNear": "Idle", "called": "Tap" },
+    "touchReaction": { "default": "Tap", "head": "Tap" },
+    "dragReaction": { "start": "Tap", "holding": "Tap" },
+    "dropReaction": { "default": "Idle" },
+    "lifeRoutine": { "sleep": "Idle", "rest": "Idle", "wake": "Tap" },
+    "optionalCare": { "play": "Tap", "rest": "Idle" },
+    "aiExpression": { "thinking": "Idle", "speaking": "Tap", "success": "Tap", "error": "Idle" }
+  },
+  "expressions": {
+    "neutral": "f00",
+    "happy": "f01",
+    "sleepy": "f05",
+    "thinking": "f03"
+  },
+  "interactions": [
+    { "id": "touch", "label": "打招呼", "behavior": "touchReaction", "cooldownMs": 800 },
+    { "id": "play", "label": "互动", "behavior": "optionalCare.play", "cooldownMs": 5000 },
+    { "id": "rest", "label": "安静", "behavior": "lifeRoutine.rest", "cooldownMs": 5000 }
+  ],
+  "fallback": {
+    "renderer": "prototypeSvg",
+    "motion": {
+      "touchReaction.head": "touchReaction.default",
+      "touchReaction.default": "idleMotion.default",
+      "lifeRoutine.sleep": "idleMotion.sleepy"
+    }
+  }
+}
+

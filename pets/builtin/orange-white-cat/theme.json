@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "id": "orange-white-cat",
+  "displayName": "橘白猫",
+  "version": "0.1.0",
+  "author": "Desktop Buddy",
+  "type": "animal",
+  "renderer": "prototypeSvg",
+  "description": "明亮、活泼，适合轻松桌面氛围。",
+  "layout": {
+    "defaultSize": 100,
+    "minSize": 35,
+    "maxSize": 160,
+    "anchor": "bottomCenter",
+    "preferredDock": "bottomRight"
+  },
+  "colors": {
+    "swatches": ["#d68b3a", "#7a4a22", "#fff2dc"],
+    "cssClass": "pet-orange-white-cat"
+  },
+  "capabilities": {
+    "idleMotion": true,
+    "attention": true,
+    "touchReaction": true,
+    "dragReaction": true,
+    "lifeRoutine": true,
+    "ambientMood": true,
+    "optionalCare": ["feed", "play", "rest"],
+    "aiExpression": false,
+    "lookAtCursor": false,
+    "audioFeedback": false
+  },
+  "motions": {
+    "idleMotion": { "default": "prototype-idle", "sleepy": "prototype-sleepy" },
+    "touchReaction": { "default": "prototype-happy", "head": "prototype-happy" },
+    "dragReaction": { "start": "prototype-dragging", "holding": "prototype-dragging" },
+    "dropReaction": { "default": "prototype-idle" },
+    "lifeRoutine": { "sleep": "prototype-sleeping", "rest": "prototype-sleepy", "wake": "prototype-idle" },
+    "optionalCare": { "feed": "prototype-happy", "play": "prototype-happy", "rest": "prototype-sleepy" }
+  },
+  "expressions": {
+    "neutral": "prototype-neutral",
+    "happy": "prototype-happy",
+    "sleepy": "prototype-sleepy"
+  },
+  "interactions": [
+    { "id": "touch", "label": "摸摸", "behavior": "touchReaction", "cooldownMs": 800 },
+    { "id": "feed", "label": "喂食", "behavior": "optionalCare.feed", "cooldownMs": 5000 },
+    { "id": "play", "label": "玩耍", "behavior": "optionalCare.play", "cooldownMs": 5000 },
+    { "id": "rest", "label": "休息", "behavior": "lifeRoutine.rest", "cooldownMs": 5000 }
+  ],
+  "fallback": {
+    "renderer": "prototypeSvg",
+    "motion": {
+      "touchReaction.head": "touchReaction.default",
+      "touchReaction.default": "idleMotion.default",
+      "lifeRoutine.sleep": "idleMotion.sleepy"
+    }
+  }
+}
+
