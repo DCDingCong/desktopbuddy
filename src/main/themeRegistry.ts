@@ -5,9 +5,12 @@ import type {
   PetBehaviorIntent,
   PetMotionMappingValue,
   PetResolvedBehavior,
+  PetThemeHealthSummary,
   PetThemeManifest,
   PetThemeRuntimeAssets,
-  PetThemeSummary
+  PetThemeSummary,
+  PetThemeValidationIssue,
+  PetThemeValidationResult
 } from '../shared/types';
 import { assetUrlFromPath } from './assetProtocol';
 
@@ -55,9 +58,13 @@ function isThemeManifest(value: unknown): value is PetThemeManifest {
   );
 }
 
+function readJsonFile(filePath: string): unknown {
+  return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
+}
+
 function loadThemeFromFile(filePath: string): PetThemeManifest | null {
   try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as unknown;
+    const parsed = readJsonFile(filePath);
     return isThemeManifest(parsed) ? parsed : null;
   } catch {
     return null;
@@ -112,7 +119,8 @@ export function listThemes(): PetThemeSummary[] {
     model: theme.model,
     colors: theme.colors,
     capabilities: theme.capabilities,
-    interactions: theme.interactions
+    interactions: theme.interactions,
+    health: summarizeValidation(validateTheme(theme.id))
   }));
 }
 
@@ -138,6 +146,240 @@ export function getThemeRuntimeAssets(themeId: string | undefined): PetThemeRunt
     modelUrl: modelPath ? assetUrlFromPath(modelPath) : undefined,
     coreExists: Boolean(corePath && fs.existsSync(corePath)),
     modelExists: Boolean(modelPath && fs.existsSync(modelPath))
+  };
+}
+
+function collectMappingValues(mapping: PetMotionMappingValue | undefined): string[] {
+  if (!mapping) {
+    return [];
+  }
+
+  if (typeof mapping === 'string') {
+    return [mapping];
+  }
+
+  if (Array.isArray(mapping)) {
+    return mapping;
+  }
+
+  return Object.values(mapping).flatMap((value) => collectMappingValues(value));
+}
+
+function unique(values: string[]) {
+  return Array.from(new Set(values.filter(Boolean))).sort((left, right) => left.localeCompare(right));
+}
+
+function issue(
+  issues: PetThemeValidationIssue[],
+  severity: PetThemeValidationIssue['severity'],
+  code: string,
+  message: string,
+  issuePath?: string
+) {
+  issues.push({ severity, code, message, path: issuePath });
+}
+
+function fileExists(filePath: string | undefined) {
+  return Boolean(filePath && fs.existsSync(filePath));
+}
+
+function validateReferencedFile(
+  issues: PetThemeValidationIssue[],
+  baseDir: string,
+  relativeFile: unknown,
+  issuePath: string
+) {
+  if (typeof relativeFile !== 'string' || !relativeFile) {
+    return;
+  }
+
+  if (!fs.existsSync(path.join(baseDir, relativeFile))) {
+    issue(issues, 'error', 'missing-referenced-file', `模型引用文件不存在：${relativeFile}`, issuePath);
+  }
+}
+
+function readLive2DModel(
+  modelPath: string | undefined,
+  issues: PetThemeValidationIssue[]
+): { motions: string[]; expressions: string[] } {
+  if (!modelPath || !fs.existsSync(modelPath)) {
+    return { motions: [], expressions: [] };
+  }
+
+  try {
+    const parsed = readJsonFile(modelPath) as {
+      FileReferences?: {
+        Moc?: unknown;
+        Textures?: unknown;
+        Physics?: unknown;
+        Pose?: unknown;
+        Motions?: Record<string, Array<{ File?: unknown }>>;
+        Expressions?: Array<{ Name?: unknown; File?: unknown }>;
+      };
+    };
+    const references = parsed.FileReferences;
+    const modelDir = path.dirname(modelPath);
+
+    if (!references || typeof references !== 'object') {
+      issue(issues, 'error', 'invalid-model3', 'model3.json 缺少 FileReferences。', 'model.FileReferences');
+      return { motions: [], expressions: [] };
+    }
+
+    validateReferencedFile(issues, modelDir, references.Moc, 'FileReferences.Moc');
+    validateReferencedFile(issues, modelDir, references.Physics, 'FileReferences.Physics');
+    validateReferencedFile(issues, modelDir, references.Pose, 'FileReferences.Pose');
+
+    if (Array.isArray(references.Textures)) {
+      references.Textures.forEach((texture, index) =>
+        validateReferencedFile(issues, modelDir, texture, `FileReferences.Textures[${index}]`)
+      );
+    }
+
+    const motionGroups = references.Motions && typeof references.Motions === 'object' ? references.Motions : {};
+    Object.entries(motionGroups).forEach(([group, motions]) => {
+      if (!Array.isArray(motions) || motions.length === 0) {
+        issue(issues, 'warning', 'empty-motion-group', `Live2D motion 分组为空：${group}`, `FileReferences.Motions.${group}`);
+        return;
+      }
+      motions.forEach((motionFile, index) => {
+        validateReferencedFile(issues, modelDir, motionFile?.File, `FileReferences.Motions.${group}[${index}].File`);
+      });
+    });
+
+    const expressionEntries = Array.isArray(references.Expressions) ? references.Expressions : [];
+    expressionEntries.forEach((expression, index) => {
+      validateReferencedFile(issues, modelDir, expression.File, `FileReferences.Expressions[${index}].File`);
+    });
+
+    return {
+      motions: unique(Object.keys(motionGroups)),
+      expressions: unique(
+        expressionEntries
+          .map((expression) => expression.Name)
+          .filter((name): name is string => typeof name === 'string' && Boolean(name))
+      )
+    };
+  } catch (error) {
+    issue(
+      issues,
+      'error',
+      'invalid-model3',
+      error instanceof Error ? error.message : 'model3.json 无法解析。',
+      'model.model3'
+    );
+    return { motions: [], expressions: [] };
+  }
+}
+
+function healthStatusFromIssues(theme: PetThemeManifest | undefined, issues: PetThemeValidationIssue[]) {
+  if (!theme) {
+    return 'invalid-manifest' as const;
+  }
+
+  const errorCodes = issues.filter((entry) => entry.severity === 'error').map((entry) => entry.code);
+  if (errorCodes.length === 0) {
+    return 'ready' as const;
+  }
+
+  if (errorCodes.some((code) => code === 'missing-core' || code === 'missing-model' || code === 'missing-referenced-file')) {
+    return 'missing-assets' as const;
+  }
+
+  if (errorCodes.some((code) => code === 'unknown-motion' || code === 'unknown-expression')) {
+    return 'invalid-motion' as const;
+  }
+
+  if (errorCodes.some((code) => code === 'invalid-manifest' || code === 'invalid-model3')) {
+    return 'invalid-manifest' as const;
+  }
+
+  return 'renderer-error' as const;
+}
+
+export function summarizeValidation(result: PetThemeValidationResult): PetThemeHealthSummary {
+  const errorCount = result.issues.filter((entry) => entry.severity === 'error').length;
+  return {
+    status: result.status,
+    ready: result.ready,
+    issueCount: result.issues.length,
+    errorCount
+  };
+}
+
+export function validateTheme(themeId: string | undefined): PetThemeValidationResult {
+  const theme = getTheme(themeId);
+  const issues: PetThemeValidationIssue[] = [];
+
+  if (!theme) {
+    issue(issues, 'error', 'invalid-manifest', '没有可用的内置主题。');
+    return {
+      themeId: themeId ?? DEFAULT_THEME_ID,
+      renderer: 'prototypeSvg',
+      status: 'invalid-manifest',
+      ready: false,
+      issues,
+      availableMotions: [],
+      availableExpressions: [],
+      checkedAt: new Date().toISOString()
+    };
+  }
+
+  const motionNames = unique(Object.values(theme.motions).flatMap((mapping) => collectMappingValues(mapping)));
+  const expressionNames = unique(Object.values(theme.expressions ?? {}));
+  let availableMotions = motionNames;
+  let availableExpressions = expressionNames;
+  const assets = getThemeRuntimeAssets(theme.id);
+
+  if (!theme.motions.idleMotion) {
+    issue(issues, 'error', 'missing-idle-motion', '主题缺少 idleMotion 动作映射。', 'motions.idleMotion');
+  }
+  if (theme.capabilities.touchReaction && !theme.motions.touchReaction) {
+    issue(issues, 'warning', 'missing-touch-motion', '主题声明支持触碰反馈，但没有 touchReaction 映射。', 'motions.touchReaction');
+  }
+  if (theme.capabilities.lifeRoutine && !theme.motions.lifeRoutine) {
+    issue(issues, 'warning', 'missing-life-routine', '主题声明支持生活作息，但没有 lifeRoutine 映射。', 'motions.lifeRoutine');
+  }
+
+  if (theme.renderer === 'live2d') {
+    const corePath = resolveAssetPath(theme.model?.core);
+    const modelPath = resolveAssetPath(theme.model?.model3);
+
+    if (!fileExists(corePath)) {
+      issue(issues, 'error', 'missing-core', '缺少 live2dcubismcore.min.js。', 'model.core');
+    }
+    if (!fileExists(modelPath)) {
+      issue(issues, 'error', 'missing-model', '缺少 Live2D model3.json。', 'model.model3');
+    }
+
+    const live2dModel = readLive2DModel(modelPath, issues);
+    availableMotions = live2dModel.motions;
+    availableExpressions = live2dModel.expressions;
+
+    motionNames.forEach((motion) => {
+      if (!live2dModel.motions.includes(motion)) {
+        issue(issues, 'error', 'unknown-motion', `theme.json 映射了模型中不存在的 motion：${motion}`, 'motions');
+      }
+    });
+
+    expressionNames.forEach((expression) => {
+      if (!live2dModel.expressions.includes(expression)) {
+        issue(issues, 'error', 'unknown-expression', `theme.json 映射了模型中不存在的 expression：${expression}`, 'expressions');
+      }
+    });
+  }
+
+  const status = healthStatusFromIssues(theme, issues);
+
+  return {
+    themeId: theme.id,
+    renderer: theme.renderer,
+    status,
+    ready: !issues.some((entry) => entry.severity === 'error'),
+    issues,
+    assets,
+    availableMotions,
+    availableExpressions,
+    checkedAt: new Date().toISOString()
   };
 }
 

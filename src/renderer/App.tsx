@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { EyeOff, Settings, X } from 'lucide-react';
-import type { PetAction, PetSettings, PetStats, PetThemeRuntimeAssets, PetThemeSummary } from './types';
+import type { PetAction, PetSettings, PetStats, PetThemeSummary, PetThemeValidationResult } from './types';
 import { PetAvatar } from './components/PetAvatar';
 import { Live2DSpike } from './live2d/Live2DSpike';
 import { Live2DPetRenderer } from './live2d/Live2DPetRenderer';
@@ -108,17 +108,35 @@ function ThemeDebugPanel({
   stats: PetStats;
   currentTheme: PetThemeSummary | undefined;
 }) {
-  const [assets, setAssets] = useState<PetThemeRuntimeAssets | null>(null);
+  const [validation, setValidation] = useState<PetThemeValidationResult | null>(null);
 
   useEffect(() => {
-    window.desktopPet.getThemeRuntimeAssets(settings.pet).then(setAssets);
+    window.desktopPet.validateTheme(settings.pet).then(setValidation);
   }, [settings.pet]);
+
+  const health = validation?.status ?? currentTheme?.health?.status ?? 'not-required';
+  const healthText = {
+    ready: 'ready',
+    'not-required': 'not required',
+    'missing-assets': 'missing assets',
+    'invalid-manifest': 'invalid manifest',
+    'invalid-motion': 'invalid motion',
+    'renderer-error': 'renderer error'
+  }[health];
+  const assetsText = validation?.assets
+    ? currentTheme?.renderer === 'live2d'
+      ? validation.assets.coreExists && validation.assets.modelExists
+        ? 'core + model ready'
+        : 'core/model missing'
+      : 'not required'
+    : 'checking';
+  const issuePreview = validation?.issues.slice(0, 2) ?? [];
 
   return (
     <section className="theme-debug-panel" aria-label="主题调试信息">
       <div className="theme-debug-head">
         <span>主题调试</span>
-        <strong>{currentTheme?.displayName ?? settings.pet}</strong>
+        <strong className={`theme-health theme-health-${health}`}>{healthText}</strong>
       </div>
       <dl>
         <div>
@@ -138,7 +156,10 @@ function ThemeDebugPanel({
         </div>
         <div>
           <dt>motion</dt>
-          <dd>{stats.resolvedBehavior.motion ?? 'none'}</dd>
+          <dd>
+            {stats.resolvedBehavior.motion ?? 'none'}
+            {stats.resolvedBehavior.missingMotion ? ' (fallback)' : ''}
+          </dd>
         </div>
         <div>
           <dt>expression</dt>
@@ -146,17 +167,27 @@ function ThemeDebugPanel({
         </div>
         <div>
           <dt>assets</dt>
+          <dd>{assetsText}</dd>
+        </div>
+        <div>
+          <dt>available</dt>
           <dd>
-            {assets
-              ? currentTheme?.renderer === 'live2d'
-                ? assets.coreExists && assets.modelExists
-                  ? 'ready'
-                  : 'missing'
-                : 'not required'
+            {validation
+              ? `${validation.availableMotions.length} motions / ${validation.availableExpressions.length} expressions`
               : 'checking'}
           </dd>
         </div>
       </dl>
+      {issuePreview.length > 0 ? (
+        <ul className="theme-debug-issues">
+          {issuePreview.map((entry) => (
+            <li key={`${entry.code}-${entry.path ?? entry.message}`}>
+              <strong>{entry.code}</strong>
+              <span>{entry.message}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }
@@ -164,39 +195,57 @@ function ThemeDebugPanel({
 function SettingsControls({
   settings,
   updateSetting,
-  themes
+  themes,
+  currentTheme
 }: {
   settings: PetSettings;
   updateSetting: (next: Partial<PetSettings>) => Promise<void>;
   themes: PetThemeSummary[];
+  currentTheme: PetThemeSummary | undefined;
 }) {
+  const isLive2D = currentTheme?.renderer === 'live2d';
+
   return (
     <div className="settings-controls">
-      <label className="setting-row">
-        <span>大小</span>
-        <strong>{settings.size}%</strong>
-        <input
-          type="range"
-          min="45"
-          max="140"
-          step="5"
-          value={settings.size}
-          onChange={(event) => updateSetting({ size: Number(event.currentTarget.value) })}
-        />
-      </label>
+      <section className="settings-section" aria-label="显示设置">
+        <div className="settings-section-title">显示</div>
+        <label className="setting-row">
+          <span>大小</span>
+          <strong>{settings.size}%</strong>
+          <input
+            type="range"
+            min="45"
+            max="140"
+            step="5"
+            value={settings.size}
+            onChange={(event) => updateSetting({ size: Number(event.currentTarget.value) })}
+          />
+        </label>
 
-      <label className="setting-row">
-        <span>透明度</span>
-        <strong>{settings.opacity}%</strong>
-        <input
-          type="range"
-          min="45"
-          max="100"
-          step="5"
-          value={settings.opacity}
-          onChange={(event) => updateSetting({ opacity: Number(event.currentTarget.value) })}
-        />
-      </label>
+        <label className="setting-row">
+          <span>透明度</span>
+          <strong>{settings.opacity}%</strong>
+          <input
+            type="range"
+            min="45"
+            max="100"
+            step="5"
+            value={settings.opacity}
+            onChange={(event) => updateSetting({ opacity: Number(event.currentTarget.value) })}
+          />
+        </label>
+
+        <div className="setting-actions">
+          {isLive2D ? (
+            <button type="button" onClick={() => updateSetting({ opacity: 100, size: Math.max(settings.size, 75) })}>
+              Live2D 推荐显示
+            </button>
+          ) : null}
+          <button type="button" onClick={() => updateSetting({ size: 100, opacity: 100 })}>
+            重置显示
+          </button>
+        </div>
+      </section>
 
       <div className="pet-preset-section" aria-label="更换宠物">
         <div className="pet-preset-title">宠物</div>
@@ -216,6 +265,9 @@ function SettingsControls({
                 ))}
               </span>
               <span>{theme.displayName}</span>
+              <em className={`pet-preset-health pet-preset-health-${theme.health?.status ?? 'not-required'}`}>
+                {theme.renderer}
+              </em>
             </button>
           ))}
         </div>
@@ -242,7 +294,7 @@ function SettingsWindow() {
         </button>
       </header>
 
-      <SettingsControls settings={settings} updateSetting={updateSetting} themes={themes} />
+      <SettingsControls settings={settings} updateSetting={updateSetting} themes={themes} currentTheme={currentTheme} />
 
       <ThemeDebugPanel settings={settings} stats={stats} currentTheme={currentTheme} />
 

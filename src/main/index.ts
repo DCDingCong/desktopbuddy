@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import type { PetAction, PetSettings, PetStats } from '../shared/types';
@@ -6,7 +6,7 @@ import { applyPetAction } from './behaviorEngine';
 import { initialSettings, initialStats, normalizePetSettings } from './petState';
 import { createPetTray } from './tray';
 import { defaultBounds, keepWindowInWorkArea, loadStoredState, saveStoredState } from './store';
-import { getThemeRuntimeAssets, listThemes, resolveBehavior } from './themeRegistry';
+import { getTheme, getThemeRuntimeAssets, listThemes, resolveBehavior, validateTheme } from './themeRegistry';
 import { assetUrlFromPath, registerAssetProtocol } from './assetProtocol';
 
 const PET_WIDTH = 380;
@@ -123,26 +123,45 @@ function resetPosition() {
 }
 
 function buildPetMenu() {
-  return Menu.buildFromTemplate([
-    {
+  const theme = getTheme(settings.pet);
+  const optionalCare = theme?.capabilities.optionalCare ?? [];
+  const template: MenuItemConstructorOptions[] = [
+    { label: `主题：${theme?.displayName ?? settings.pet}`, enabled: false },
+    { type: 'separator' }
+  ];
+
+  if (optionalCare.includes('feed')) {
+    template.push({
       label: '喂食',
       click: () => updateStats('feed')
-    },
-    {
+    });
+  }
+
+  if (optionalCare.includes('play')) {
+    template.push({
       label: '玩耍',
       click: () => updateStats('play')
-    },
-    {
+    });
+  }
+
+  if (theme?.capabilities.lifeRoutine) {
+    template.push({
       label: stats.visualState === 'sleeping' ? '叫醒' : '睡觉',
       click: () => updateStats('sleep-toggle')
-    },
+    });
+  }
+
+  if (template.length > 2) {
+    template.push({ type: 'separator' });
+  }
+
+  template.push(
     {
       label: '设置',
       click: openSettingsWindow
     },
-    { type: 'separator' },
     {
-      label: '显示状态',
+      label: '刷新状态',
       click: () => broadcastStats()
     },
     {
@@ -154,7 +173,9 @@ function buildPetMenu() {
       label: '退出',
       click: () => app.quit()
     }
-  ]);
+  );
+
+  return Menu.buildFromTemplate(template);
 }
 
 async function loadWindowContent(window: BrowserWindow, query = '') {
@@ -337,6 +358,7 @@ async function createWindow() {
 ipcMain.handle('pet:get-stats', () => stats);
 ipcMain.handle('pet:action', (_event, action: PetAction) => updateStats(action));
 ipcMain.handle('theme:list', () => listThemes());
+ipcMain.handle('theme:validate', (_event, themeId: string) => validateTheme(themeId));
 ipcMain.handle('theme:get-runtime-assets', (_event, themeId: string) => getThemeRuntimeAssets(themeId));
 ipcMain.handle('live2d-spike:get-assets', () => getLive2DSpikeAssets());
 ipcMain.handle('live2d-spike:open-window', () => openLive2DSpikeWindow());

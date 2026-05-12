@@ -6,6 +6,7 @@ export type {
   PetResolvedBehavior,
   PetSettings,
   PetThemeRuntimeAssets,
+  PetThemeValidationResult,
   PetStats,
   PetThemeSummary,
   PetVisualState

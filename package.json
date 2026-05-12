@@ -11,6 +11,7 @@
     "build:main": "tsc -p tsconfig.main.json",
     "build:renderer": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 47138",
+    "check:themes": "node scripts/check-themes.mjs",
     "install:electron-cn": "cross-env ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npx install-electron --no",
     "typecheck": "tsc --noEmit"
   },

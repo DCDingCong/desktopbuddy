@@ -666,6 +666,17 @@ button {
   gap: 16px;
 }
 
+.settings-section {
+  display: grid;
+  gap: 12px;
+}
+
+.settings-section-title {
+  color: color-mix(in srgb, var(--pet-line) 78%, transparent);
+  font-size: 12px;
+  font-weight: 850;
+}
+
 .setting-row {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -690,6 +701,29 @@ button {
   width: 100%;
   accent-color: var(--pet-accent);
   cursor: pointer;
+}
+
+.setting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.setting-actions button {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--pet-line) 12%, transparent);
+  border-radius: 8px;
+  color: var(--pet-line);
+  background: color-mix(in srgb, var(--pet-surface) 84%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.setting-actions button:hover {
+  border-color: color-mix(in srgb, var(--pet-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--pet-accent) 14%, var(--pet-surface));
 }
 
 .pet-stage:hover .quick-actions,
@@ -775,7 +809,7 @@ button {
   border-radius: 50%;
 }
 
-.pet-preset-option span:last-child {
+.pet-preset-option > span:not(.pet-preset-swatches) {
   max-width: 100%;
   overflow: hidden;
   font-size: 11px;
@@ -783,6 +817,31 @@ button {
   line-height: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pet-preset-health {
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--pet-line) 64%, transparent);
+  background: color-mix(in srgb, var(--pet-line) 7%, transparent);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 850;
+  line-height: 1.2;
+}
+
+.pet-preset-health-ready {
+  color: #23664d;
+  background: rgba(87, 190, 139, 0.16);
+}
+
+.pet-preset-health-missing-assets,
+.pet-preset-health-invalid-manifest,
+.pet-preset-health-invalid-motion,
+.pet-preset-health-renderer-error {
+  color: #8a4b22;
+  background: rgba(242, 184, 75, 0.18);
 }
 
 .theme-debug-panel {
@@ -810,6 +869,25 @@ button {
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.theme-health {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pet-line) 8%, transparent);
+}
+
+.theme-health-ready {
+  color: #23664d;
+  background: rgba(87, 190, 139, 0.16);
+}
+
+.theme-health-missing-assets,
+.theme-health-invalid-manifest,
+.theme-health-invalid-motion,
+.theme-health-renderer-error {
+  color: #8a4b22;
+  background: rgba(242, 184, 75, 0.18);
 }
 
 .theme-debug-panel dl {
@@ -844,6 +922,42 @@ button {
 
 .theme-debug-panel dd {
   color: var(--pet-line);
+  font-weight: 750;
+}
+
+.theme-debug-issues {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.theme-debug-issues li {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--pet-line) 6%, transparent);
+}
+
+.theme-debug-issues strong,
+.theme-debug-issues span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-debug-issues strong {
+  color: color-mix(in srgb, var(--pet-line) 70%, transparent);
+  font-size: 10px;
+}
+
+.theme-debug-issues span {
+  color: var(--pet-line);
+  font-size: 11px;
   font-weight: 750;
 }
 

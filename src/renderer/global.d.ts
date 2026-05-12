@@ -1,4 +1,12 @@
-import type { Live2DSpikeAssets, PetAction, PetSettings, PetStats, PetThemeRuntimeAssets, PetThemeSummary } from './types';
+import type {
+  Live2DSpikeAssets,
+  PetAction,
+  PetSettings,
+  PetStats,
+  PetThemeRuntimeAssets,
+  PetThemeSummary,
+  PetThemeValidationResult
+} from './types';
 
 declare global {
   interface Window {
@@ -6,6 +14,7 @@ declare global {
       getStats: () => Promise<PetStats>;
       action: (action: PetAction) => Promise<PetStats>;
       listThemes: () => Promise<PetThemeSummary[]>;
+      validateTheme: (themeId: string) => Promise<PetThemeValidationResult>;
       getThemeRuntimeAssets: (themeId: string) => Promise<PetThemeRuntimeAssets>;
       getLive2DSpikeAssets: () => Promise<Live2DSpikeAssets>;
       getSettings: () => Promise<PetSettings>;

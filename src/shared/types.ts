@@ -130,6 +130,7 @@ export interface PetThemeSummary {
   colors: PetThemeColors;
   capabilities: PetThemeCapabilities;
   interactions: PetThemeInteraction[];
+  health?: PetThemeHealthSummary;
 }
 
 export interface Live2DSpikeAssets {
@@ -148,4 +149,40 @@ export interface PetThemeRuntimeAssets {
   modelUrl?: string;
   coreExists: boolean;
   modelExists: boolean;
+}
+
+export type PetThemeHealthStatus =
+  | 'ready'
+  | 'not-required'
+  | 'missing-assets'
+  | 'invalid-manifest'
+  | 'invalid-motion'
+  | 'renderer-error';
+
+export type PetThemeValidationSeverity = 'info' | 'warning' | 'error';
+
+export interface PetThemeValidationIssue {
+  severity: PetThemeValidationSeverity;
+  code: string;
+  message: string;
+  path?: string;
+}
+
+export interface PetThemeHealthSummary {
+  status: PetThemeHealthStatus;
+  ready: boolean;
+  issueCount: number;
+  errorCount: number;
+}
+
+export interface PetThemeValidationResult {
+  themeId: string;
+  renderer: PetThemeRenderer;
+  status: PetThemeHealthStatus;
+  ready: boolean;
+  issues: PetThemeValidationIssue[];
+  assets?: PetThemeRuntimeAssets;
+  availableMotions: string[];
+  availableExpressions: string[];
+  checkedAt: string;
 }

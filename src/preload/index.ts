@@ -1,10 +1,19 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { Live2DSpikeAssets, PetAction, PetSettings, PetStats, PetThemeRuntimeAssets, PetThemeSummary } from '../shared/types';
+import type {
+  Live2DSpikeAssets,
+  PetAction,
+  PetSettings,
+  PetStats,
+  PetThemeRuntimeAssets,
+  PetThemeSummary,
+  PetThemeValidationResult
+} from '../shared/types';
 
 const api = {
   getStats: () => ipcRenderer.invoke('pet:get-stats') as Promise<PetStats>,
   action: (action: PetAction) => ipcRenderer.invoke('pet:action', action) as Promise<PetStats>,
   listThemes: () => ipcRenderer.invoke('theme:list') as Promise<PetThemeSummary[]>,
+  validateTheme: (themeId: string) => ipcRenderer.invoke('theme:validate', themeId) as Promise<PetThemeValidationResult>,
   getThemeRuntimeAssets: (themeId: string) =>
     ipcRenderer.invoke('theme:get-runtime-assets', themeId) as Promise<PetThemeRuntimeAssets>,
   getLive2DSpikeAssets: () => ipcRenderer.invoke('live2d-spike:get-assets') as Promise<Live2DSpikeAssets>,
