@@ -12,7 +12,7 @@
 - 不同宠物可以拥有不同动作、作息和互动入口。
 - 缺失动作时可以稳定降级。
 - 第三方主题包可被校验、预览、导入和禁用。
-- Live2D 是正式目标，CSS/SVG 或静态图只作为降级方案。
+- Live2D 是正式目标；静态图只作为主题包声明的资源缺失降级方案，应用不再维护内置宠物渲染器。
 
 ## 3. 目录结构
 
@@ -60,13 +60,14 @@ my-pet-theme/
 ```json
 {
   "schemaVersion": 1,
-  "id": "silver-tabby-cat",
-  "displayName": "银虎斑猫",
+  "id": "hiyori-live2d",
+  "displayName": "Hiyori",
   "version": "0.1.0",
   "author": "Desktop Buddy",
   "type": "animal",
   "renderer": "live2d",
-  "description": "一只安静陪伴工作的写实风小猫。",
+  "description": "一个适合验证桌面陪伴、动作映射和作息反馈的 Live2D 人物预设。",
+  "source": {},
   "model": {},
   "layout": {},
   "capabilities": {},
@@ -91,8 +92,9 @@ my-pet-theme/
 | `version` | 是 | 主题版本，建议使用 semver。 |
 | `author` | 否 | 作者或来源。 |
 | `type` | 是 | `animal`、`human`、`plant`、`objectSpirit`、`abstract`。 |
-| `renderer` | 是 | `live2d`、`prototypeSvg`、`staticImage`。正式主题应使用 `live2d`。 |
+| `renderer` | 是 | `live2d`、`staticImage`。正式主题应使用 `live2d`。 |
 | `description` | 否 | 简短描述。 |
+| `source` | 否 | 第三方/官方样例资源来源、许可证和链接。 |
 | `model` | 是 | 模型资源声明。 |
 | `layout` | 否 | 默认尺寸、锚点、命中区域。 |
 | `capabilities` | 是 | 行为能力声明。 |
@@ -106,6 +108,18 @@ my-pet-theme/
 | `permissions` | 否 | 主题额外能力声明，不等同于用户授权。 |
 
 ## 5. 模型资源
+
+主题可以引用官方样例、开源模型或本地预设资源。应用不维护模型美术本身，只维护 manifest、校验、渲染和降级链。
+
+```json
+{
+  "source": {
+    "type": "official-sample",
+    "url": "https://www.live2d.com/en/learn/sample/",
+    "license": "Live2D Sample Data Terms"
+  }
+}
+```
 
 ```json
 {
@@ -418,7 +432,7 @@ my-pet-theme/
 
 - 每个主题必须提供可解释的降级路径。
 - 降级最多追踪 3 层，避免循环。
-- 如果 Live2D 渲染失败，可以使用静态预览图或 CSS/SVG 原型渲染器。
+- 如果 Live2D 渲染失败，可以使用静态预览图或明确的资源缺失提示；应用不再维护内置宠物绘制代码。
 - 降级发生时设置窗口应显示原因，宠物窗口不应频繁弹错。
 
 ## 15. 权限声明
@@ -446,13 +460,13 @@ my-pet-theme/
 ```json
 {
   "schemaVersion": 1,
-  "id": "silver-tabby-cat",
-  "displayName": "银虎斑猫",
+  "id": "hiyori-live2d",
+  "displayName": "Hiyori",
   "version": "0.1.0",
   "author": "Desktop Buddy",
   "type": "animal",
   "renderer": "live2d",
-  "description": "一只安静陪伴工作的写实风小猫。",
+  "description": "一个适合验证桌面陪伴、动作映射和作息反馈的 Live2D 人物预设。",
   "model": {
     "model3": "live2d/model.model3.json",
     "preview": "preview.png",
@@ -583,6 +597,99 @@ my-pet-theme/
 
 ## 17. 校验规则
 
+## 18. Theme Gallery Acceptance
+
+The settings page theme area is a gallery for builtin and user themes. Each card should show:
+
+- origin: `builtin` or `user`.
+- renderer: `staticImage`, `spine`, `live2d`, or another supported renderer.
+- health: `ok`, `warning`, or `error`.
+- license/source: read from `theme.json` when available.
+- capabilities: interaction count, routine segment count, and AI behavior support.
+- actions: preview supported actions; enable, disable, and delete user themes.
+
+After a zip import succeeds, refresh the gallery immediately. If import fails, show a validation error summary instead of silently failing.
+
+## 19. Minimal Theme Package
+
+```text
+my-buddy-theme.zip
+  theme.json
+  assets/
+    avatar.png
+  fallback/
+    static.png
+```
+
+Minimal Live2D package:
+
+```text
+my-live2d-theme.zip
+  theme.json
+  model/
+    model.model3.json
+    model.moc3
+    textures/
+      texture_00.png
+  fallback/
+    static.png
+```
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `schemaVersion` | Yes | Supported theme schema version. |
+| `id` | Yes | Stable unique lowercase slug. |
+| `displayName` | Yes | Name shown in the gallery. |
+| `renderer` | Yes | `staticImage` or `live2d`. |
+| `license` | Recommended | Asset license shown in the gallery. |
+| `source` | Recommended | Asset source, author, or repository URL. |
+| `resources` | Yes | All resources must be package-relative paths. |
+| `behaviors` | Yes | Maps behavior names to motions and expressions. |
+| `interactions` | No | Action list used for gallery previews. |
+| `routine` | No | Idle, morning, night, or other routine segments. |
+| `ai` | No | AI state motions and bubble constraints. |
+
+## 20. License Template
+
+```json
+{
+  "license": "CC-BY-4.0",
+  "source": "https://example.com/artist/theme",
+  "attribution": "Character art by Example Artist",
+  "commercialUse": false,
+  "redistribution": true
+}
+```
+
+## 21. Validation Error Reference
+
+| code | Meaning | Fix |
+| --- | --- | --- |
+| `invalid-json` | `theme.json` is not valid JSON. | Reformat JSON and rebuild the zip. |
+| `unsupported-schema` | Schema version is unsupported. | Use a schema version supported by the app. |
+| `duplicate-id` | Theme id already exists. | Change the user theme id and import again. |
+| `missing-resource` | A declared resource file is missing. | Add the file or correct its relative path. |
+| `path-outside-package` | A resource path escapes the theme folder. | Use package-relative paths only. |
+| `missing-live2d-model` | Live2D theme is missing `model.model3.json`. | Add the model entry file. |
+| `unsafe-file` | Package includes executable files, scripts, or remote resources. | Remove unsafe files and rebuild the zip. |
+
+## 22. Example Zip Build
+
+PowerShell:
+
+```powershell
+Compress-Archive -Path .\my-buddy-theme\* -DestinationPath .\my-buddy-theme.zip -Force
+```
+
+Acceptance:
+
+1. Open settings and click import theme package.
+2. Select the zip file.
+3. Confirm the gallery shows the new theme, health, license/source, and preview actions.
+4. Enable the user theme and confirm the pet switches to it.
+5. Disable the user theme and confirm it is no longer selectable.
+6. Delete the user theme and confirm it is removed from the user theme directory.
+
 导入主题时必须校验：
 
 - `theme.json` 是合法 JSON。
@@ -593,4 +700,3 @@ my-pet-theme/
 - motion/expression 引用可以解析，无法解析的必须有 fallback。
 - 主题包大小低于应用限制。
 - 不包含可执行文件、脚本注入或远程资源。
-
