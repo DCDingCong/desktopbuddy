@@ -4,6 +4,9 @@
   "private": true,
   "description": "Windows-first anime desktop pet demo.",
   "main": "dist/main/index.js",
+  "bin": {
+    "desktopbuddy": "scripts/desktopbuddy-cli.mjs"
+  },
   "scripts": {
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:47137 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:47137 electron .\"",
     "dev:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stop-dev.ps1",
@@ -11,13 +14,19 @@
     "build:main": "tsc -p tsconfig.main.json",
     "build:renderer": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 47138",
+    "fetch:live2d-presets": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-live2d-presets.ps1",
     "check:themes": "node scripts/check-themes.mjs",
+    "check:themes:user-fixtures": "npm run build:main && node scripts/check-theme-user-fixtures.mjs",
+    "check:p1-behavior": "npm run build:main && node scripts/check-p1-behavior.mjs",
+    "check:p1-runtime": "npm run build:main && node scripts/check-p1-runtime.mjs",
+    "check:p1": "npm run check:themes && npm run check:p1-runtime && npm run check:p1-behavior",
     "install:electron-cn": "cross-env ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npx install-electron --no",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^42.0.1",
+    "extract-zip": "^2.0.1",
     "lucide-react": "^0.468.0",
     "pixi-live2d-display": "^0.4.0",
     "pixi.js": "^6.5.10",

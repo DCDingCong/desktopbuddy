@@ -13,7 +13,7 @@ foreach ($port in $ports) {
 
 $allProcesses = Get-CimInstance Win32_Process
 $projectProcesses = $allProcesses | Where-Object {
-  $_.CommandLine -and $_.CommandLine.Contains($projectRoot)
+  $_.CommandLine -and $_.CommandLine.IndexOf($projectRoot, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
 }
 
 foreach ($process in $projectProcesses) {

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PetSettings, PetThemeRuntimeAssets } from '../types';
+import { desktopPet } from '../desktopPetApi';
 import { createLive2DRenderer, type Live2DRendererController, type Live2DRendererStatus } from './live2dRenderer';
 
 export function Live2DSpike() {
+  const stageRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const controllerRef = useRef<Live2DRendererController | null>(null);
   const [assets, setAssets] = useState<PetThemeRuntimeAssets | null>(null);
@@ -12,9 +14,9 @@ export function Live2DSpike() {
 
   useEffect(() => {
     let cleanupSettings: (() => void) | undefined;
-    window.desktopPet.getSettings().then(setSettings);
-    cleanupSettings = window.desktopPet.onSettings(setSettings);
-    window.desktopPet.getThemeRuntimeAssets('haru-live2d').then((nextAssets) => {
+    desktopPet.getSettings().then(setSettings);
+    cleanupSettings = desktopPet.onSettings(setSettings);
+    desktopPet.getThemeRuntimeAssets('haru-live2d').then((nextAssets) => {
       setAssets(nextAssets);
       if (!nextAssets.coreExists || !nextAssets.modelExists) {
         setStatus('missing-assets');
@@ -60,21 +62,56 @@ export function Live2DSpike() {
       controllerRef.current?.dispose();
       controllerRef.current = null;
     };
-  }, [assets, settings?.size]);
+  }, [assets]);
 
   useEffect(() => {
-    const onResize = () => {
-      const canvas = canvasRef.current;
-      if (!canvas) {
-        return;
+    let resizeFrame = 0;
+    let delayedResize = 0;
+
+    const resizeToStage = () => {
+      if (resizeFrame) {
+        window.cancelAnimationFrame(resizeFrame);
       }
 
-      controllerRef.current?.resize(canvas.clientWidth, canvas.clientHeight, settings?.size ?? 100);
+      resizeFrame = window.requestAnimationFrame(() => {
+        resizeFrame = 0;
+        const nextCanvas = canvasRef.current;
+        const stage = stageRef.current;
+        if (!nextCanvas || !stage) {
+          return;
+        }
+
+        const rect = stage.getBoundingClientRect();
+        controllerRef.current?.resize(rect.width, rect.height, settings?.size ?? 100);
+      });
     };
 
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [settings?.size]);
+    resizeToStage();
+    delayedResize = window.setTimeout(resizeToStage, 120);
+
+    const stage = stageRef.current;
+    const observer =
+      stage && 'ResizeObserver' in window
+        ? new ResizeObserver(() => {
+            resizeToStage();
+          })
+        : null;
+    if (observer && stage) {
+      observer.observe(stage);
+    }
+    window.addEventListener('resize', resizeToStage);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', resizeToStage);
+      if (resizeFrame) {
+        window.cancelAnimationFrame(resizeFrame);
+      }
+      if (delayedResize) {
+        window.clearTimeout(delayedResize);
+      }
+    };
+  }, [settings?.size, status]);
 
   const playMotion = (group: string) => {
     try {
@@ -92,10 +129,10 @@ export function Live2DSpike() {
           <span>Desktop Buddy</span>
           <strong>Live2D Spike</strong>
         </div>
-        <p>独立验证透明窗口、缩放和 motion 播放，不影响当前 CSS/SVG 桌宠。</p>
+        <p>独立验证透明窗口、缩放和 motion 播放，不影响当前 Live2D 桌宠主链路。</p>
       </header>
 
-      <section className={`live2d-spike-stage live2d-spike-${status}`}>
+      <section ref={stageRef} className={`live2d-spike-stage live2d-spike-${status}`}>
         <canvas ref={canvasRef} />
         {status !== 'ready' ? (
           <div className="live2d-spike-placeholder">
