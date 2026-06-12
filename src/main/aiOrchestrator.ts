@@ -43,6 +43,9 @@ function configured(config: AiProviderConfig) {
   if (config.provider === 'mockEcho') {
     return true;
   }
+  if (config.provider === 'ollama') {
+    return Boolean(config.baseUrl.trim() && config.model.trim());
+  }
   return Boolean(getAiApiKey(config).trim() && config.baseUrl.trim() && config.model.trim());
 }
 

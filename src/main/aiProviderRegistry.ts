@@ -57,10 +57,19 @@ export function systemPrompt(context: AiRequestContext) {
     `当前宠物主题：${context.pet.themeId}，行为：${context.pet.currentBehavior}${
       context.pet.currentVariant ? `.${context.pet.currentVariant}` : ''
     }。`,
-    context.activeWindow?.title
-      ? `当前前台窗口元信息：${context.activeWindow.appName ?? context.activeWindow.processName ?? '未知应用'} / ${
-          context.activeWindow.title
-        }。这只是窗口标题和应用名，不代表你看到了窗口内容。`
+    context.activeWindow?.friendlyName
+      ? (() => {
+          const app = context.activeWindow.friendlyName;
+          const file = context.activeWindow.fileName;
+          const title = context.activeWindow.title;
+          if (file) {
+            return `用户当前正在使用 ${app}，正在查看"${file}"。这只是窗口标题信息，不代表你看到了窗口内容。`;
+          }
+          if (title && title !== app) {
+            return `用户当前正在使用 ${app}，窗口标题是"${title}"。这只是窗口标题信息，不代表你看到了窗口内容。`;
+          }
+          return `用户当前正在使用 ${app}。这只是窗口标题信息，不代表你看到了窗口内容。`;
+        })()
       : '',
     context.memory.enabled && context.memory.summary ? `用户手动确认的长期记忆摘要：\n${context.memory.summary}` : '',
     `当前时间：${context.time}。`
@@ -69,7 +78,10 @@ export function systemPrompt(context: AiRequestContext) {
     .join('\n');
 }
 
-function openAiHeaders(config: AiProviderConfig) {
+function openAiHeaders(config: AiProviderConfig): Record<string, string> {
+  if (config.provider === 'ollama') {
+    return { 'Content-Type': 'application/json' };
+  }
   const apiKey = getAiApiKey(config);
   if (!apiKey.trim()) {
     throw new Error('OpenAI-compatible Provider 需要 API key。');
@@ -80,12 +92,12 @@ function openAiHeaders(config: AiProviderConfig) {
   };
 }
 
-function textMessages(context: AiRequestContext, messages: AiConversationMessage[]) {
+function textMessages(context: AiRequestContext, messages: AiConversationMessage[], maxHistory = 10) {
   return [
     { role: 'system', content: systemPrompt(context) },
     ...messages
       .filter((message) => message.role === 'user' || message.role === 'assistant')
-      .slice(-10)
+      .slice(-maxHistory)
       .map((message) => ({ role: message.role, content: message.content }))
   ];
 }
@@ -169,7 +181,7 @@ const openAiCompatibleProvider: AiProvider = {
       headers: openAiHeaders(config),
       body: JSON.stringify({
         model: config.model,
-        messages: textMessages(context, messages),
+        messages: textMessages(context, messages, config.maxHistoryMessages),
         temperature: 0.7
       })
     });
@@ -195,7 +207,7 @@ const openAiCompatibleProvider: AiProvider = {
       headers: openAiHeaders(config),
       body: JSON.stringify({
         model: config.model,
-        messages: textMessages(context, messages),
+        messages: textMessages(context, messages, config.maxHistoryMessages),
         temperature: 0.7,
         stream: true
       })
@@ -223,7 +235,7 @@ export function getAiProvider(config: AiProviderConfig): AiProvider {
     };
   }
 
-  if (config.provider === 'openaiCompatible') {
+  if (config.provider === 'openaiCompatible' || config.provider === 'ollama') {
     return openAiCompatibleProvider;
   }
 

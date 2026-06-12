@@ -4,6 +4,75 @@ interface ActiveWindowMeta {
   appName?: string;
   processName?: string;
   title?: string;
+  friendlyName: string;
+  fileName?: string;
+}
+
+const friendlyNameMap: Record<string, string> = {
+  Code: 'VS Code',
+  code: 'VS Code',
+  chrome: 'Chrome 浏览器',
+  msedge: 'Edge 浏览器',
+  firefox: 'Firefox 浏览器',
+  explorer: '文件资源管理器',
+  cmd: '命令提示符',
+  powershell: 'PowerShell',
+  WindowsTerminal: 'Windows Terminal',
+  Notepad: '记事本',
+  Notion: 'Notion',
+  slack: 'Slack',
+  WeChat: '微信',
+  QQ: 'QQ',
+  TIM: 'TIM',
+  DingTalk: '钉钉',
+  Feishu: '飞书',
+  Figma: 'Figma',
+  figma: 'Figma',
+  Photoshop: 'Photoshop',
+  Postman: 'Postman',
+  cursor: 'Cursor',
+  typora: 'Typora',
+  Obsidian: 'Obsidian',
+  Acrobat: 'Adobe Acrobat',
+  WINWORD: 'Word',
+  EXCEL: 'Excel',
+  POWERPNT: 'PowerPoint',
+  OUTLOOK: 'Outlook',
+  devenv: 'Visual Studio',
+  idea64: 'IntelliJ IDEA',
+  studio64: 'Android Studio',
+  pycharm64: 'PyCharm',
+  steam: 'Steam',
+  Discord: 'Discord',
+  Spotify: 'Spotify',
+  bash: '终端',
+  zsh: '终端',
+  kitty: '终端',
+  alacritty: '终端'
+};
+
+function friendlyAppName(processName: string | undefined, appName: string | undefined): string {
+  if (processName && friendlyNameMap[processName]) {
+    return friendlyNameMap[processName];
+  }
+  if (appName && friendlyNameMap[appName]) {
+    return friendlyNameMap[appName];
+  }
+  return appName ?? processName ?? '未知应用';
+}
+
+function extractFileName(title: string | undefined): string | undefined {
+  if (!title) return undefined;
+  const vscodeMatch = title.match(/^(.+?)\s*[-–—]\s*(?:VS Code|Visual Studio Code)/);
+  if (vscodeMatch) return vscodeMatch[1].trim();
+  const officeMatch = title.match(/^(.+?)\s*[-–—]\s*(?:Word|Excel|PowerPoint)/);
+  if (officeMatch) return officeMatch[1].trim();
+  const browserMatch = title.match(/^(.+?)\s*[-–—]\s*(?:Chrome|Edge|Firefox)/);
+  if (browserMatch) {
+    const candidate = browserMatch[1].trim();
+    if (candidate.length > 0 && candidate.length < 80) return candidate;
+  }
+  return undefined;
 }
 
 let cachedAt = 0;
@@ -15,7 +84,7 @@ export function getActiveWindowMetadata(): ActiveWindowMeta | undefined {
   }
 
   const now = Date.now();
-  if (cached && now - cachedAt < 1800) {
+  if (cached && now - cachedAt < 3000) {
     return cached;
   }
 
@@ -43,11 +112,16 @@ $p=Get-Process -Id $pidNum -ErrorAction SilentlyContinue
       timeout: 1400,
       windowsHide: true
     }).trim();
-    const parsed = JSON.parse(output) as ActiveWindowMeta;
+    const parsed = JSON.parse(output) as { title?: string; processName?: string; appName?: string };
+    const title = typeof parsed.title === 'string' ? parsed.title.slice(0, 160) : undefined;
+    const processName = typeof parsed.processName === 'string' ? parsed.processName.slice(0, 80) : undefined;
+    const appName = typeof parsed.appName === 'string' ? parsed.appName.slice(0, 120) : undefined;
     cached = {
-      title: typeof parsed.title === 'string' ? parsed.title.slice(0, 160) : undefined,
-      processName: typeof parsed.processName === 'string' ? parsed.processName.slice(0, 80) : undefined,
-      appName: typeof parsed.appName === 'string' ? parsed.appName.slice(0, 120) : undefined
+      title,
+      processName,
+      appName,
+      friendlyName: friendlyAppName(processName, appName),
+      fileName: extractFileName(title)
     };
     cachedAt = now;
     return cached;

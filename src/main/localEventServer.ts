@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { LocalEventRequest, LocalEventResponse } from '../shared/types';
@@ -9,6 +10,7 @@ interface LocalEventServerOptions {
 export class LocalEventServer {
   private server: http.Server | undefined;
   private portValue: number | undefined;
+  private token: string | undefined;
 
   constructor(private readonly options: LocalEventServerOptions) {}
 
@@ -17,10 +19,20 @@ export class LocalEventServer {
       return;
     }
 
+    this.token = crypto.randomBytes(24).toString('hex');
+    process.env.DESKTOP_BUDDY_EVENT_TOKEN = this.token;
+
     this.server = http.createServer((request, response) => {
       if (request.method !== 'POST' || request.url !== '/event') {
         response.writeHead(404, { 'Content-Type': 'application/json' });
         response.end(JSON.stringify({ ok: false, message: 'Not found' }));
+        return;
+      }
+
+      const authHeader = request.headers['authorization'];
+      if (!authHeader || authHeader !== `Bearer ${this.token}`) {
+        response.writeHead(401, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ ok: false, message: 'Unauthorized' }));
         return;
       }
 
@@ -29,10 +41,13 @@ export class LocalEventServer {
       request.on('data', (chunk) => {
         body += chunk;
         if (body.length > 8192) {
+          response.writeHead(413, { 'Content-Type': 'application/json' });
+          response.end(JSON.stringify({ ok: false, message: 'Payload too large' }));
           request.destroy();
         }
       });
       request.on('end', () => {
+        if (body.length > 8192) return;
         try {
           const parsed = JSON.parse(body) as LocalEventRequest;
           const result = this.options.onEvent(parsed);
@@ -72,6 +87,7 @@ export class LocalEventServer {
     this.server?.close();
     this.server = undefined;
     this.portValue = undefined;
+    this.token = undefined;
   }
 
   port() {

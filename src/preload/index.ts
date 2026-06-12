@@ -15,6 +15,7 @@ import type {
   AiToolCallRequest,
   AiValidationRecord,
   DiagnosticsSnapshot,
+  NotificationHistoryEntry,
   SafeAiProviderConfig,
   Live2DSpikeAssets,
   PetAction,
@@ -29,7 +30,7 @@ import type {
 
 const api = {
   getStats: () => ipcRenderer.invoke('pet:get-stats') as Promise<PetStats>,
-  action: (action: PetAction) => ipcRenderer.invoke('pet:action', action) as Promise<PetStats>,
+  action: (action: PetAction, payload?: unknown) => ipcRenderer.invoke('pet:action', action, payload) as Promise<PetStats>,
   dispatchEvent: (event: PetRuntimeEvent) => ipcRenderer.invoke('pet:dispatch-event', event) as Promise<PetStats>,
   listThemes: () => ipcRenderer.invoke('theme:list') as Promise<PetThemeSummary[]>,
   reloadThemes: () => ipcRenderer.invoke('theme:reload') as Promise<PetThemeSummary[]>,
@@ -107,6 +108,16 @@ const api = {
   showContextMenu: () => ipcRenderer.invoke('window:show-context-menu'),
   hide: () => ipcRenderer.invoke('window:hide'),
   togglePet: () => ipcRenderer.invoke('window:toggle-pet'),
+  listNotificationHistory: (limit?: number) =>
+    ipcRenderer.invoke('notification:list-history', limit) as Promise<NotificationHistoryEntry[]>,
+  clearNotificationHistory: () => ipcRenderer.invoke('notification:clear-history') as Promise<void>,
+  selectImage: () => ipcRenderer.invoke('theme:select-image') as Promise<{ imageDataUrl: string } | null>,
+  analyzeImage: (imageDataUrl: string) => ipcRenderer.invoke('theme:analyze-image', imageDataUrl) as Promise<{ subject: string; type: string; characteristics: string; dominantColor: string; secondaryColor: string }>,
+  saveGeneratedTheme: (frames: Record<string, string>, analysis: { subject: string; type: string; characteristics: string; dominantColor: string; secondaryColor: string }) =>
+    ipcRenderer.invoke('theme:save-generated', frames, analysis) as Promise<PetThemeSummary>,
+  checkForUpdates: () => ipcRenderer.invoke('update:check') as Promise<{ currentVersion: string; latestVersion: string; hasUpdate: boolean; releaseUrl: string; checkedAt: string }>,
+  getLastUpdateInfo: () => ipcRenderer.invoke('update:get-last') as Promise<{ currentVersion: string; latestVersion: string; hasUpdate: boolean; releaseUrl: string; checkedAt: string } | null>,
+  openReleasePage: (url?: string) => ipcRenderer.invoke('update:open-release', url),
   onStats: (callback: (stats: PetStats) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, stats: PetStats) => callback(stats);
     ipcRenderer.on('pet:stats', listener);

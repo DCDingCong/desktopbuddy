@@ -14,6 +14,7 @@ import type {
   AiToolCallRequest,
   AiValidationRecord,
   DiagnosticsSnapshot,
+  NotificationHistoryEntry,
   SafeAiProviderConfig,
   Live2DSpikeAssets,
   PetAction,
@@ -28,7 +29,7 @@ import type {
 
 export interface DesktopPetApi {
   getStats: () => Promise<PetStats>;
-  action: (action: PetAction) => Promise<PetStats>;
+  action: (action: PetAction, payload?: unknown) => Promise<PetStats>;
   dispatchEvent: (event: PetRuntimeEvent) => Promise<PetStats>;
   listThemes: () => Promise<PetThemeSummary[]>;
   reloadThemes: () => Promise<PetThemeSummary[]>;
@@ -87,6 +88,14 @@ export interface DesktopPetApi {
   showContextMenu: () => Promise<void>;
   hide: () => Promise<void>;
   togglePet: () => Promise<void>;
+  listNotificationHistory: (limit?: number) => Promise<NotificationHistoryEntry[]>;
+  clearNotificationHistory: () => Promise<void>;
+  selectImage: () => Promise<{ imageDataUrl: string } | null>;
+  analyzeImage: (imageDataUrl: string) => Promise<{ subject: string; type: string; characteristics: string; dominantColor: string; secondaryColor: string }>;
+  saveGeneratedTheme: (frames: Record<string, string>, analysis: { subject: string; type: string; characteristics: string; dominantColor: string; secondaryColor: string }) => Promise<PetThemeSummary>;
+  checkForUpdates: () => Promise<{ currentVersion: string; latestVersion: string; hasUpdate: boolean; releaseUrl: string; checkedAt: string }>;
+  getLastUpdateInfo: () => Promise<{ currentVersion: string; latestVersion: string; hasUpdate: boolean; releaseUrl: string; checkedAt: string } | null>;
+  openReleasePage: (url?: string) => Promise<void>;
   onStats: (callback: (stats: PetStats) => void) => () => void;
   onSettings: (callback: (settings: PetSettings) => void) => () => void;
 }
@@ -339,6 +348,7 @@ let previewAiConfig: SafeAiProviderConfig = {
   model: 'gpt-4o-mini',
   memoryEnabled: false,
   personaPreset: 'gentle',
+  maxHistoryMessages: 10,
   permissions: {
     screen: 'off',
     files: 'off',
@@ -383,7 +393,7 @@ function emitAiConversation() {
 function createPreviewDesktopPetApi(): DesktopPetApi {
   return {
     getStats: async () => previewStats,
-    action: async (action) => {
+    action: async (action, _payload?) => {
       previewStats = {
         ...previewStats,
         behavior: { behavior: action === 'drag-start' ? 'dragReaction' : 'touchReaction', variant: 'default' },
@@ -713,6 +723,14 @@ function createPreviewDesktopPetApi(): DesktopPetApi {
     showContextMenu: async () => undefined,
     hide: async () => undefined,
     togglePet: async () => undefined,
+    listNotificationHistory: async () => [],
+    clearNotificationHistory: async () => undefined,
+    selectImage: async () => null,
+    analyzeImage: async () => ({ subject: '预览角色', type: 'objectSpirit', characteristics: '预览', dominantColor: '#6d7dfd', secondaryColor: '#1f2440' }),
+    saveGeneratedTheme: async () => previewThemes[0],
+    checkForUpdates: async () => ({ currentVersion: '0.1.0', latestVersion: '0.1.0', hasUpdate: false, releaseUrl: '', checkedAt: new Date().toISOString() }),
+    getLastUpdateInfo: async () => null,
+    openReleasePage: async () => undefined,
     onStats: (callback) => {
       statsListeners.add(callback);
       return () => statsListeners.delete(callback);

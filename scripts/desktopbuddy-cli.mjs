@@ -12,7 +12,11 @@ function help(exitCode = 0) {
     '  --message    Bubble text shown by Desktop Buddy',
     '  --title      Optional short title',
     '  --source     Optional event source label',
-    '  --port       Optional event API port, defaults to DESKTOP_BUDDY_EVENT_PORT or 47637'
+    '  --port       Optional event API port, defaults to DESKTOP_BUDDY_EVENT_PORT or 47637',
+    '',
+    'Environment:',
+    '  DESKTOP_BUDDY_EVENT_TOKEN  Auto-set by Desktop Buddy (required for auth)',
+    '  DESKTOP_BUDDY_EVENT_PORT   Auto-set by Desktop Buddy (optional port override)'
   ].join('\n');
   console.log(text);
   process.exit(exitCode);
@@ -53,9 +57,17 @@ async function postEvent(options) {
     throw new Error(`Invalid port: ${options.port}`);
   }
 
+  const token = process.env.DESKTOP_BUDDY_EVENT_TOKEN;
+  if (!token) {
+    throw new Error('DESKTOP_BUDDY_EVENT_TOKEN not set. Is Desktop Buddy running?');
+  }
+
   const response = await fetch(`http://127.0.0.1:${port}/event`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      'authorization': `Bearer ${token}`
+    },
     body: JSON.stringify({
       kind,
       message,

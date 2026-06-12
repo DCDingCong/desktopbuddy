@@ -10,6 +10,7 @@ const priorityRank: Record<PetNotificationPriority, number> = {
 export interface PetNotificationQueueOptions {
   dispatch: (intent: PetBehaviorIntent) => void;
   isQuiet: () => boolean;
+  onFired?: (item: PetNotificationItem, firedAt: number) => void;
 }
 
 export class PetNotificationQueue {
@@ -63,6 +64,9 @@ export class PetNotificationQueue {
       ttlMs: next.ttlMs
     });
     this.timer = setTimeout(() => {
+      if (this.current) {
+        this.options.onFired?.(this.current, Date.now());
+      }
       this.current = undefined;
       if (this.timer) {
         clearTimeout(this.timer);

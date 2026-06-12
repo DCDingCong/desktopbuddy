@@ -251,6 +251,24 @@ export function getThemeRuntimeAssets(themeId: string | undefined): PetThemeRunt
   const modelPath = resolveAssetPathForTheme(theme, theme?.model?.model3);
   const corePath = resolveAssetPathForTheme(theme, theme?.model?.core) ?? path.join(fallbackDir, 'live2dcubismcore.min.js');
 
+  let staticImageUrl: string | undefined;
+  let staticImages: Record<string, string> | undefined;
+  if (theme?.renderer === 'staticImage') {
+    const defaultImg = resolveAssetPathForTheme(theme, theme?.model?.defaultImage);
+    if (defaultImg) {
+      staticImageUrl = assetUrlFromPath(defaultImg);
+    }
+    if (theme?.model?.staticImages) {
+      staticImages = {};
+      for (const [key, relPath] of Object.entries(theme.model.staticImages)) {
+        const absPath = resolveAssetPathForTheme(theme, relPath);
+        if (absPath) {
+          staticImages[key] = assetUrlFromPath(absPath);
+        }
+      }
+    }
+  }
+
   return {
     themeId: theme?.id ?? DEFAULT_THEME_ID,
     renderer: theme?.renderer ?? 'live2d',
@@ -259,6 +277,8 @@ export function getThemeRuntimeAssets(themeId: string | undefined): PetThemeRunt
     modelUrl: modelPath ? assetUrlFromPath(modelPath) : undefined,
     coreExists: Boolean(corePath && fs.existsSync(corePath)),
     modelExists: Boolean(modelPath && fs.existsSync(modelPath)),
+    staticImageUrl,
+    staticImages,
     layout: theme?.layout
   };
 }
@@ -562,6 +582,21 @@ export function validateTheme(themeId: string | undefined): PetThemeValidationRe
         issue(issues, 'error', 'unknown-expression', `theme.json 映射了模型中不存在的 expression：${expression}`, 'expressions');
       }
     });
+  }
+
+  if (theme.renderer === 'staticImage') {
+    const defaultImg = resolveAssetPathForTheme(theme, theme.model?.defaultImage);
+    if (!fileExists(defaultImg)) {
+      issue(issues, 'error', 'missing-default-image', '缺少 staticImage 默认图片。', 'model.defaultImage');
+    }
+    if (theme.model?.staticImages) {
+      for (const [key, relPath] of Object.entries(theme.model.staticImages)) {
+        const absPath = resolveAssetPathForTheme(theme, relPath);
+        if (!fileExists(absPath)) {
+          issue(issues, 'warning', 'missing-static-image', `静态图片 "${key}" 文件不存在：${relPath}`, `model.staticImages.${key}`);
+        }
+      }
+    }
   }
 
   const status = healthStatusFromIssues(theme, issues);

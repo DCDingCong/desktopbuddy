@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .vite/
+build/
+out/
 
 *.log
 npm-debug.log*
@@ -16,3 +18,17 @@ pnpm-debug.log*
 
 Desktop.ini
 Thumbs.db
+.DS_Store
+
+*.tgz
+*.tar.gz
+
+.idea/
+.vscode/
+*.swp
+*.swo
+
+coverage/
+.nyc_output/
+
+src/renderer/styles.css.map

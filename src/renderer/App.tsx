@@ -1,10 +1,11 @@
 ﻿import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, EyeOff, FileText, MessageCircle, MousePointer2, Send, Settings, Square, Trash2, X } from 'lucide-react';
+import { Copy, EyeOff, FileText, MessageCircle, MousePointer2, RefreshCw, Send, Settings, Square, Trash2, X } from 'lucide-react';
 import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import type {
   AiConversationMessage,
   AiMemoryItem,
   AiRuntimeState,
+  NotificationHistoryEntry,
   SafeAiProviderConfig,
   PetAction,
   PetSettings,
@@ -15,6 +16,8 @@ import type {
 import { desktopPet } from './desktopPetApi';
 import { Live2DSpike } from './live2d/Live2DSpike';
 import { Live2DPetRenderer } from './live2d/Live2DPetRenderer';
+import { StaticImagePetRenderer } from './StaticImagePetRenderer';
+import { generateFramesFromImage } from './canvasTransformer';
 
 const DEFAULT_THEME_ID = 'hiyori-live2d';
 
@@ -33,6 +36,7 @@ function displayThemeName(theme: PetThemeSummary) {
 const aiProviderLabels: Record<string, string> = {
   mockEcho: '本地试用',
   openaiCompatible: '自定义服务',
+  ollama: '本地 Ollama',
   disabled: '已关闭'
 };
 
@@ -139,6 +143,7 @@ const fallbackAiConfig: SafeAiProviderConfig = {
   credentialState: 'none',
   memoryEnabled: false,
   personaPreset: 'gentle',
+  maxHistoryMessages: 10,
   permissions: {
     screen: 'off',
     files: 'off',
@@ -276,6 +281,22 @@ function useAiMemories() {
   return { memories, refresh, setMemories };
 }
 
+function useNotificationHistory() {
+  const [history, setHistory] = useState<NotificationHistoryEntry[]>([]);
+
+  const refresh = async () => {
+    const next = await desktopPet.listNotificationHistory(50);
+    setHistory(next);
+    return next;
+  };
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  return { history, refresh, setHistory };
+}
+
 function AiSettingsPanel() {
   const { config, updateConfig } = useAiConfig();
   const status = useAiStatus();
@@ -337,6 +358,7 @@ function AiSettingsPanel() {
         <span>服务模式</span>
         <select value={config.provider} onChange={(event) => updateConfig({ provider: event.currentTarget.value as never })}>
           <option value="mockEcho">本地试用</option>
+          <option value="ollama">本地 Ollama</option>
           <option value="openaiCompatible">自定义智能服务</option>
           <option value="disabled">关闭</option>
         </select>
@@ -374,6 +396,28 @@ function AiSettingsPanel() {
             />
           </label>
         </>
+      ) : config.provider === 'ollama' ? (
+        <>
+          <label className="setting-field">
+            <span>服务地址</span>
+            <input
+              value={config.baseUrl || 'http://localhost:11434/v1'}
+              placeholder="http://localhost:11434/v1"
+              onChange={(event) => updateConfig({ baseUrl: event.currentTarget.value })}
+            />
+          </label>
+
+          <label className="setting-field">
+            <span>模型名称</span>
+            <input
+              value={config.model}
+              placeholder="llama3"
+              onChange={(event) => updateConfig({ model: event.currentTarget.value })}
+            />
+          </label>
+
+          <div className="settings-muted-panel">Ollama 本地运行，不需要 API key。请确保 Ollama 已启动。</div>
+        </>
       ) : (
         <div className="settings-muted-panel">本地试用模式不需要密钥，适合先体验对话流程。</div>
       )}
@@ -388,6 +432,19 @@ function AiSettingsPanel() {
           打开对话
         </button>
       </div>
+
+      <label className="setting-row">
+        <span>对话记忆轮数</span>
+        <strong>{config.maxHistoryMessages ?? 10}</strong>
+        <input
+          type="range"
+          min="4"
+          max="50"
+          step="2"
+          value={config.maxHistoryMessages ?? 10}
+          onChange={(event) => updateConfig({ maxHistoryMessages: Number(event.currentTarget.value) })}
+        />
+      </label>
 
       <label className="setting-toggle">
         <span>
@@ -450,13 +507,62 @@ function AiSettingsPanel() {
   );
 }
 
+function UpdateCheckSection() {
+  const [updateInfo, setUpdateInfo] = useState<{ currentVersion: string; latestVersion: string; hasUpdate: boolean; releaseUrl: string; checkedAt: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    desktopPet.getLastUpdateInfo().then(setUpdateInfo).catch(() => undefined);
+  }, []);
+
+  const check = async () => {
+    setChecking(true);
+    try {
+      const info = await desktopPet.checkForUpdates();
+      setUpdateInfo(info);
+    } catch {
+      // ignore
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <section className="settings-section" aria-label="版本更新">
+      <div className="settings-section-title">版本更新</div>
+      <div className="setting-row">
+        <span>当前版本</span>
+        <strong>{updateInfo?.currentVersion ?? '...'}</strong>
+      </div>
+      {updateInfo?.hasUpdate ? (
+        <div className="update-available">
+          <span>发现新版本 {updateInfo.latestVersion}</span>
+          <button type="button" onClick={() => desktopPet.openReleasePage(updateInfo.releaseUrl)}>
+            前往下载
+          </button>
+        </div>
+      ) : updateInfo ? (
+        <div className="settings-muted-panel">已是最新版本。</div>
+      ) : null}
+      <div className="setting-actions">
+        <button type="button" onClick={check} disabled={checking}>
+          <RefreshCw size={14} strokeWidth={2.3} className={checking ? 'spin' : ''} />
+          {checking ? '检查中...' : '检查更新'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function SettingsControls({
   settings,
   updateSetting,
   themes,
   currentTheme,
   refreshThemes,
-  setThemes
+  setThemes,
+  notificationHistory,
+  refreshNotificationHistory
 }: {
   settings: PetSettings;
   updateSetting: (next: Partial<PetSettings>) => Promise<void>;
@@ -464,6 +570,8 @@ function SettingsControls({
   currentTheme: PetThemeSummary | undefined;
   refreshThemes: () => Promise<PetThemeSummary[]>;
   setThemes: Dispatch<SetStateAction<PetThemeSummary[]>>;
+  notificationHistory: NotificationHistoryEntry[];
+  refreshNotificationHistory: () => Promise<NotificationHistoryEntry[]>;
 }) {
   const isLive2D = currentTheme?.renderer === 'live2d';
   const intensityText = {
@@ -766,8 +874,37 @@ function SettingsControls({
         <button type="button" className="import-theme-placeholder" onClick={importTheme}>
           导入角色包
         </button>
+        <button
+          type="button"
+          className="import-theme-placeholder import-theme-placeholder-accent"
+          onClick={async () => {
+            try {
+              setThemeNotice('正在选择图片...');
+              const selected = await desktopPet.selectImage();
+              if (!selected) { setThemeNotice(''); return; }
+
+              setThemeNotice('AI 正在分析图片...');
+              const analysis = await desktopPet.analyzeImage(selected.imageDataUrl);
+
+              setThemeNotice('正在生成动画帧...');
+              const frames = await generateFramesFromImage(selected.imageDataUrl);
+
+              setThemeNotice('正在打包主题...');
+              const summary = await desktopPet.saveGeneratedTheme(frames, analysis);
+
+              await refreshThemes();
+              setThemeNotice(`已生成主题：${summary.displayName}`);
+            } catch (error) {
+              setThemeNotice(error instanceof Error ? error.message : '生成失败。');
+            }
+          }}
+        >
+          AI 一键生成主题
+        </button>
         {themeNotice ? <div className="theme-debug-notice">{themeNotice}</div> : null}
       </div>
+
+      <UpdateCheckSection />
 
       <section className="settings-section" aria-label="数据管理">
         <div className="settings-section-title">数据</div>
@@ -780,6 +917,36 @@ function SettingsControls({
           </button>
         </div>
       </section>
+
+      <section className="settings-section" aria-label="通知历史">
+        <div className="settings-section-title">通知历史</div>
+        <div className="setting-actions">
+          <button type="button" onClick={async () => {
+            await desktopPet.clearNotificationHistory();
+            await refreshNotificationHistory();
+          }}>
+            清空历史
+          </button>
+          <button type="button" onClick={() => refreshNotificationHistory()}>
+            刷新
+          </button>
+        </div>
+        <div className="ai-memory-list">
+          {notificationHistory.length === 0 ? (
+            <span className="ai-memory-empty">还没有通知记录。</span>
+          ) : (
+            notificationHistory.slice(0, 20).map((entry) => (
+              <article key={entry.id} className="ai-memory-item">
+                <div>
+                  <strong>{entry.kind}</strong>
+                  <span>{entry.message}</span>
+                  <small>{new Date(entry.firedAt).toLocaleString('zh-CN')}</small>
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      </section>
     </div>
   );
 }
@@ -787,6 +954,7 @@ function SettingsControls({
 function SettingsWindow() {
   const { settings, updateSetting } = usePetSettings();
   const { themes, refreshThemes, setThemes } = usePetThemes();
+  const { history: notificationHistory, refresh: refreshNotificationHistory } = useNotificationHistory();
   const currentTheme = useMemo(() => themes.find((theme) => theme.id === settings.pet), [settings.pet, themes]);
 
   return (
@@ -808,6 +976,8 @@ function SettingsWindow() {
         currentTheme={currentTheme}
         refreshThemes={refreshThemes}
         setThemes={setThemes}
+        notificationHistory={notificationHistory}
+        refreshNotificationHistory={refreshNotificationHistory}
       />
     </main>
   );
@@ -995,7 +1165,10 @@ function PetWindow() {
     x: 0,
     y: 0,
     dragging: false,
-    moved: false
+    moved: false,
+    velocityX: 0,
+    velocityY: 0,
+    samples: [] as Array<{ x: number; y: number; t: number }>
   });
 
   useEffect(() => {
@@ -1034,7 +1207,10 @@ function PetWindow() {
       x: event.screenX,
       y: event.screenY,
       dragging: false,
-      moved: false
+      moved: false,
+      velocityX: 0,
+      velocityY: 0,
+      samples: []
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -1057,7 +1233,13 @@ function PetWindow() {
     if (!drag.dragging) {
       drag.dragging = true;
       drag.moved = true;
+      drag.samples = [];
       await runAction('drag-start');
+    }
+
+    drag.samples.push({ x: event.screenX, y: event.screenY, t: performance.now() });
+    if (drag.samples.length > 5) {
+      drag.samples = drag.samples.slice(-5);
     }
 
     drag.x = event.screenX;
@@ -1075,7 +1257,20 @@ function PetWindow() {
     dragRef.current.pointerId = -1;
 
     if (drag.dragging || drag.moved) {
-      await runAction('drag-end');
+      let vx = 0;
+      let vy = 0;
+      const samples = drag.samples;
+      if (samples.length >= 2) {
+        const first = samples[0];
+        const last = samples[samples.length - 1];
+        const dt = (last.t - first.t) / 1000;
+        if (dt > 0.001) {
+          vx = (last.x - first.x) / dt;
+          vy = (last.y - first.y) / dt;
+        }
+      }
+      drag.samples = [];
+      await desktopPet.action('drag-end', { vx, vy });
       return;
     }
 
@@ -1121,15 +1316,28 @@ function PetWindow() {
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
       >
-        <Live2DPetRenderer
-          settings={settings}
-          resolvedBehavior={stats.resolvedBehavior}
-          visualState={stats.visualState}
-          attentionPoint={stats.attentionPoint}
-          motionEventKey={`${stats.behavior.behavior}.${stats.behavior.variant ?? 'default'}:${
-            stats.lastInteractionAt ?? 0
-          }:${stats.lastRoutineAt ?? 0}`}
-        />
+        {stats.resolvedBehavior.renderer === 'staticImage' ? (
+          <StaticImagePetRenderer
+            settings={settings}
+            resolvedBehavior={stats.resolvedBehavior}
+            visualState={stats.visualState}
+            attentionPoint={stats.attentionPoint}
+            behaviorKey={stats.behavior.behavior}
+            motionEventKey={`${stats.behavior.behavior}.${stats.behavior.variant ?? 'default'}:${
+              stats.lastInteractionAt ?? 0
+            }:${stats.lastRoutineAt ?? 0}`}
+          />
+        ) : (
+          <Live2DPetRenderer
+            settings={settings}
+            resolvedBehavior={stats.resolvedBehavior}
+            visualState={stats.visualState}
+            attentionPoint={stats.attentionPoint}
+            motionEventKey={`${stats.behavior.behavior}.${stats.behavior.variant ?? 'default'}:${
+              stats.lastInteractionAt ?? 0
+            }:${stats.lastRoutineAt ?? 0}`}
+          />
+        )}
       </div>
 
       <nav className="quick-actions" aria-label="桌宠操作">

@@ -158,6 +158,7 @@ button {
 .speech-visible {
   opacity: 1;
   transform: translate(-50%, 0) scale(1);
+  animation: bubble-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .companion-status {
@@ -352,12 +353,19 @@ button {
 .settings-section {
   display: grid;
   gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--pet-line) 8%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--pet-surface) 50%, transparent);
 }
 
 .settings-section-title {
   color: color-mix(in srgb, var(--pet-line) 78%, transparent);
   font-size: 12px;
   font-weight: 850;
+  padding-bottom: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--pet-line) 8%, transparent);
+  margin-bottom: 2px;
 }
 
 .setting-row {
@@ -553,6 +561,40 @@ button {
   font-size: 11px;
   font-weight: 760;
   line-height: 1.45;
+}
+
+.update-available {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--pet-accent) 90%, transparent);
+  background: color-mix(in srgb, var(--pet-accent) 8%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.update-available button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  color: #ffffff;
+  background: var(--pet-accent);
+  font-size: 11px;
+  font-weight: 840;
+  cursor: pointer;
+}
+
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .permission-grid {
@@ -881,6 +923,7 @@ button {
   color: var(--pet-line);
   background: color-mix(in srgb, var(--pet-surface) 90%, transparent);
   cursor: pointer;
+  transition: border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 }
 
 .pet-preset-meta {
@@ -920,15 +963,38 @@ button {
   background: transparent;
   font-size: 12px;
   font-weight: 850;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.import-theme-placeholder:hover {
+  border-color: color-mix(in srgb, var(--pet-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--pet-accent) 6%, transparent);
+  color: color-mix(in srgb, var(--pet-line) 64%, transparent);
+}
+
+.import-theme-placeholder-accent {
+  border: 1px dashed var(--pet-accent);
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--pet-accent), var(--pet-accent-soft));
+  font-weight: 860;
+}
+
+.import-theme-placeholder-accent:hover {
+  background: linear-gradient(135deg, var(--pet-accent-soft), var(--pet-accent));
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--pet-accent) 30%, transparent);
 }
 
 .pet-preset-option:hover {
   border-color: color-mix(in srgb, var(--pet-accent) 42%, transparent);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--pet-accent) 12%, transparent);
 }
 
 .pet-preset-option-active {
   border-color: var(--pet-accent);
   background: color-mix(in srgb, var(--pet-accent) 14%, var(--pet-surface));
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--pet-accent) 20%, transparent);
 }
 
 .pet-preset-swatches {
@@ -1200,15 +1266,79 @@ button {
   line-height: 1.5;
 }
 
+.static-pet-renderer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.static-pet-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform;
+}
+
+.static-pet-image-fadeout {
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.static-pet-placeholder {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  padding: 20px;
+  border: 2px dashed color-mix(in srgb, var(--pet-line) 28%, transparent);
+  border-radius: 18px;
+  color: var(--pet-line);
+  text-align: center;
+  background:
+    radial-gradient(circle at 50% 26%, color-mix(in srgb, var(--pet-accent) 18%, transparent), transparent 34%),
+    color-mix(in srgb, var(--pet-surface) 74%, transparent);
+}
+
+.static-pet-mark {
+  width: 54px;
+  height: 54px;
+  border: 8px solid color-mix(in srgb, var(--pet-accent) 62%, white);
+  border-right-color: transparent;
+  border-radius: 50%;
+  box-shadow: 0 12px 28px rgba(56, 44, 55, 0.12);
+  animation: resource-pulse 2.4s ease-in-out infinite;
+}
+
+.static-pet-placeholder strong {
+  font-size: 14px;
+}
+
+.static-pet-placeholder span {
+  max-width: 180px;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--pet-line) 62%, transparent);
+  font-size: 11px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ai-chat-window {
   height: 100vh;
   display: grid;
   grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
   overflow: hidden;
-  color: #2f2c37;
+  color: var(--pet-line);
   background:
-    radial-gradient(circle at 16% 0%, rgba(109, 125, 253, 0.12), transparent 34%),
-    linear-gradient(180deg, #fff9fd 0%, #f7fbff 100%);
+    radial-gradient(circle at 16% 0%, color-mix(in srgb, var(--pet-accent) 12%, transparent), transparent 34%),
+    linear-gradient(180deg, var(--pet-surface-strong), #ffffff);
 }
 
 .ai-context-actions {
@@ -1216,15 +1346,15 @@ button {
   gap: 8px;
   margin: 0 18px 12px;
   padding: 10px;
-  border: 1px solid rgba(47, 44, 55, 0.08);
+  border: 1px solid color-mix(in srgb, var(--pet-line) 8%, transparent);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.62);
+  background: color-mix(in srgb, var(--pet-surface) 62%, transparent);
 }
 
 .ai-context-actions label {
   display: grid;
   gap: 5px;
-  color: rgba(47, 44, 55, 0.58);
+  color: color-mix(in srgb, var(--pet-line) 58%, transparent);
   font-size: 11px;
   font-weight: 820;
 }
@@ -1234,9 +1364,9 @@ button {
   height: 30px;
   min-width: 0;
   padding: 0 9px;
-  border: 1px solid rgba(47, 44, 55, 0.12);
+  border: 1px solid color-mix(in srgb, var(--pet-line) 12%, transparent);
   border-radius: 8px;
-  color: #2f2c37;
+  color: var(--pet-line);
   background: rgba(255, 255, 255, 0.86);
   font: inherit;
 }
@@ -1253,9 +1383,9 @@ button {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  border: 1px solid rgba(47, 44, 55, 0.12);
+  border: 1px solid color-mix(in srgb, var(--pet-line) 12%, transparent);
   border-radius: 8px;
-  color: #2f2c37;
+  color: var(--pet-line);
   background: rgba(255, 255, 255, 0.78);
   font-size: 12px;
   font-weight: 840;
@@ -1284,7 +1414,7 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: rgba(47, 44, 55, 0.58);
+  color: color-mix(in srgb, var(--pet-line) 58%, transparent);
   font-size: 12px;
   font-weight: 820;
 }
@@ -1301,8 +1431,8 @@ button {
   place-items: center;
   border: 0;
   border-radius: 10px;
-  color: #2f2c37;
-  background: rgba(47, 44, 55, 0.07);
+  color: var(--pet-line);
+  background: color-mix(in srgb, var(--pet-line) 7%, transparent);
   cursor: pointer;
 }
 
@@ -1313,16 +1443,16 @@ button {
   align-items: center;
   margin: 0 18px 12px;
   padding: 8px 10px;
-  border: 1px solid rgba(47, 44, 55, 0.08);
+  border: 1px solid color-mix(in srgb, var(--pet-line) 8%, transparent);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.66);
+  background: color-mix(in srgb, var(--pet-surface) 66%, transparent);
 }
 
 .ai-status-strip span,
 .ai-status-strip em {
   min-width: 0;
   overflow: hidden;
-  color: rgba(47, 44, 55, 0.58);
+  color: color-mix(in srgb, var(--pet-line) 50%, transparent);
   font-size: 11px;
   font-style: normal;
   font-weight: 800;
@@ -1333,16 +1463,16 @@ button {
 .ai-status-strip strong {
   padding: 2px 7px;
   border-radius: 999px;
-  color: #2f2c37;
-  background: rgba(109, 125, 253, 0.12);
-  font-size: 11px;
+  color: var(--pet-line);
+  background: color-mix(in srgb, var(--pet-accent) 14%, transparent);
+  font-size: 13px;
   font-weight: 860;
 }
 
 .ai-status-error strong,
 .ai-status-needsConfig strong {
   color: #8a4b22;
-  background: rgba(242, 184, 75, 0.2);
+  background: color-mix(in srgb, var(--pet-accent) 16%, rgba(242, 184, 75, 0.2));
 }
 
 .ai-config-empty {
@@ -1350,9 +1480,9 @@ button {
   gap: 7px;
   margin: 0 18px 12px;
   padding: 12px;
-  border: 1px solid rgba(138, 75, 34, 0.12);
+  border: 1px solid color-mix(in srgb, var(--pet-accent) 14%, transparent);
   border-radius: 8px;
-  background: rgba(255, 246, 224, 0.72);
+  background: color-mix(in srgb, var(--pet-accent) 8%, transparent);
 }
 
 .ai-config-empty strong {
@@ -1360,7 +1490,7 @@ button {
 }
 
 .ai-config-empty span {
-  color: rgba(47, 44, 55, 0.64);
+  color: color-mix(in srgb, var(--pet-line) 64%, transparent);
   font-size: 12px;
   font-weight: 740;
   line-height: 1.45;
@@ -1373,7 +1503,7 @@ button {
   border: 0;
   border-radius: 8px;
   color: #ffffff;
-  background: #2f2c37;
+  background: var(--pet-accent);
   font-size: 12px;
   font-weight: 840;
   cursor: pointer;
@@ -1391,9 +1521,9 @@ button {
 .ai-empty-message {
   margin-top: 32px;
   padding: 14px;
-  border: 1px dashed rgba(47, 44, 55, 0.18);
+  border: 1px dashed color-mix(in srgb, var(--pet-line) 18%, transparent);
   border-radius: 8px;
-  color: rgba(47, 44, 55, 0.58);
+  color: color-mix(in srgb, var(--pet-line) 58%, transparent);
   font-size: 12px;
   font-weight: 760;
   line-height: 1.55;
@@ -1405,20 +1535,23 @@ button {
   display: grid;
   gap: 8px;
   padding: 10px 11px;
-  border-radius: 8px;
-  box-shadow: 0 8px 22px rgba(47, 44, 55, 0.08);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--pet-line) 8%, transparent);
+  animation: message-slide-in 0.25s ease-out both;
 }
 
 .ai-message-user {
   justify-self: end;
   color: #ffffff;
-  background: #3d405b;
+  background: var(--pet-accent);
+  border-top-left-radius: 4px;
 }
 
 .ai-message-assistant {
   justify-self: start;
-  color: #2f2c37;
-  background: rgba(255, 255, 255, 0.82);
+  color: var(--pet-line);
+  background: color-mix(in srgb, var(--pet-surface) 88%, transparent);
+  border-top-right-radius: 4px;
 }
 
 .ai-message p {
@@ -1467,7 +1600,7 @@ button {
 
 .ai-error-line {
   margin: 0 18px 10px;
-  color: #8a4b22;
+  color: color-mix(in srgb, var(--pet-accent) 80%, #8a4b22);
   font-size: 11px;
   font-weight: 820;
 }
@@ -1476,8 +1609,8 @@ button {
   display: grid;
   gap: 10px;
   padding: 12px 18px 18px;
-  border-top: 1px solid rgba(47, 44, 55, 0.08);
-  background: rgba(255, 255, 255, 0.62);
+  border-top: 1px solid color-mix(in srgb, var(--pet-line) 8%, transparent);
+  background: color-mix(in srgb, var(--pet-surface) 62%, transparent);
 }
 
 .ai-chat-input textarea {
@@ -1485,9 +1618,9 @@ button {
   min-height: 72px;
   resize: none;
   padding: 10px;
-  border: 1px solid rgba(47, 44, 55, 0.12);
+  border: 1px solid color-mix(in srgb, var(--pet-line) 12%, transparent);
   border-radius: 8px;
-  color: #2f2c37;
+  color: var(--pet-line);
   background: rgba(255, 255, 255, 0.88);
   font: inherit;
   font-size: 13px;
@@ -1496,8 +1629,8 @@ button {
 }
 
 .ai-chat-input textarea:focus {
-  border-color: rgba(109, 125, 253, 0.45);
-  box-shadow: 0 0 0 3px rgba(109, 125, 253, 0.12);
+  border-color: color-mix(in srgb, var(--pet-accent) 50%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pet-accent) 14%, transparent);
 }
 
 .ai-chat-input div {
@@ -1512,9 +1645,9 @@ button {
   align-items: center;
   gap: 5px;
   padding: 0 11px;
-  border: 1px solid rgba(47, 44, 55, 0.12);
+  border: 1px solid color-mix(in srgb, var(--pet-line) 12%, transparent);
   border-radius: 8px;
-  color: #2f2c37;
+  color: var(--pet-line);
   background: rgba(255, 255, 255, 0.74);
   font-size: 12px;
   font-weight: 840;
@@ -1523,7 +1656,7 @@ button {
 
 .ai-chat-input button[type="submit"] {
   color: #ffffff;
-  background: #3d405b;
+  background: var(--pet-accent);
 }
 
 .ai-chat-input button:disabled {
@@ -1537,7 +1670,8 @@ button {
   position: relative;
   overflow: hidden;
   cursor: crosshair;
-  background: rgba(17, 18, 28, 0.28);
+  background: rgba(17, 18, 28, 0.2);
+  backdrop-filter: blur(2px);
   user-select: none;
 }
 
@@ -1573,8 +1707,10 @@ button {
   align-content: start;
   gap: 8px;
   padding: 12px;
-  color: #2f2c37;
-  background: linear-gradient(180deg, #fff9fd 0%, #f7fbff 100%);
+  color: var(--pet-line);
+  background:
+    radial-gradient(circle at 18% 0%, color-mix(in srgb, var(--pet-accent) 14%, transparent) 0 18%, transparent 42%),
+    linear-gradient(180deg, var(--pet-surface-strong), #ffffff);
 }
 
 .quick-menu-window header {
@@ -1591,13 +1727,14 @@ button {
 
 .quick-menu-window header button,
 .quick-menu-window > button {
-  border: 1px solid rgba(47, 44, 55, 0.12);
+  border: 1px solid color-mix(in srgb, var(--pet-line) 10%, transparent);
   border-radius: 8px;
-  color: #2f2c37;
-  background: rgba(255, 255, 255, 0.82);
+  color: var(--pet-line);
+  background: color-mix(in srgb, var(--pet-surface) 82%, transparent);
   font: inherit;
   font-weight: 840;
   cursor: pointer;
+  transition: background 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 }
 
 .quick-menu-window header button {
@@ -1608,17 +1745,23 @@ button {
 }
 
 .quick-menu-window > button {
-  height: 34px;
+  height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
 }
 
+.quick-menu-window > button:hover {
+  background: color-mix(in srgb, var(--pet-accent) 12%, transparent);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--pet-accent) 16%, transparent);
+}
+
 .quick-menu-window label {
   display: grid;
   gap: 4px;
-  color: rgba(47, 44, 55, 0.58);
+  color: color-mix(in srgb, var(--pet-line) 58%, transparent);
   font-size: 10px;
   font-weight: 820;
 }
@@ -1627,15 +1770,15 @@ button {
   height: 30px;
   min-width: 0;
   padding: 0 8px;
-  border: 1px solid rgba(47, 44, 55, 0.12);
+  border: 1px solid color-mix(in srgb, var(--pet-line) 12%, transparent);
   border-radius: 8px;
-  color: #2f2c37;
+  color: var(--pet-line);
   background: rgba(255, 255, 255, 0.88);
   font: inherit;
 }
 
 .quick-menu-notice {
-  color: #8a4b22;
+  color: color-mix(in srgb, var(--pet-accent) 80%, #8a4b22);
   font-size: 11px;
   font-weight: 820;
 }
@@ -1650,5 +1793,43 @@ button {
   50% {
     transform: rotate(180deg) scale(1);
     opacity: 1;
+  }
+}
+
+@keyframes message-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(0.88);
+  }
+
+  60% {
+    transform: translate(-50%, 0) scale(1.04);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+
+  100% {
+    background-position: 200% 0;
   }
 }

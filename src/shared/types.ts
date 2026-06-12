@@ -117,6 +117,15 @@ export interface PetNotificationItem {
   dedupeKey?: string;
 }
 
+export interface NotificationHistoryEntry {
+  id: string;
+  kind: PetNotificationKind;
+  priority: PetNotificationPriority;
+  message: string;
+  createdAt: string;
+  firedAt: string;
+}
+
 export type PetThemeType = 'animal' | 'human' | 'plant' | 'objectSpirit' | 'abstract';
 export type PetThemeRenderer = 'live2d' | 'staticImage';
 
@@ -141,6 +150,8 @@ export interface PetThemeModel {
   model3?: string;
   core?: string;
   preview?: string;
+  staticImages?: Record<string, string>;
+  defaultImage?: string;
 }
 
 export interface PetThemeSource {
@@ -265,6 +276,7 @@ export interface DiagnosticsSnapshot {
     port?: number;
   };
   notificationQueueLength?: number;
+  notificationHistoryCount?: number;
   recentRendererErrors: string[];
   checkedAt: string;
 }
@@ -285,6 +297,8 @@ export interface PetThemeRuntimeAssets {
   modelUrl?: string;
   coreExists: boolean;
   modelExists: boolean;
+  staticImageUrl?: string;
+  staticImages?: Record<string, string>;
   layout?: PetThemeLayout;
 }
 
@@ -324,7 +338,7 @@ export interface PetThemeValidationResult {
   checkedAt: string;
 }
 
-export type AiProviderKind = 'disabled' | 'mockEcho' | 'openaiCompatible';
+export type AiProviderKind = 'disabled' | 'mockEcho' | 'openaiCompatible' | 'ollama';
 export type AiRuntimeStatus = 'idle' | 'needsConfig' | 'thinking' | 'speaking' | 'success' | 'error' | 'cancelled';
 export type AiConversationRole = 'user' | 'assistant' | 'system';
 export type AiCredentialState = 'none' | 'encrypted' | 'unsupported' | 'legacyPlaintext';
@@ -348,6 +362,7 @@ export interface AiProviderConfig {
   lastValidatedAt?: string;
   memoryEnabled: boolean;
   personaPreset: AiPersonaPreset;
+  maxHistoryMessages?: number;
   permissions: AiPermissionState;
 }
 
@@ -392,6 +407,8 @@ export interface AiRequestContext {
     appName?: string;
     processName?: string;
     title?: string;
+    friendlyName?: string;
+    fileName?: string;
   };
   memory: {
     enabled: boolean;

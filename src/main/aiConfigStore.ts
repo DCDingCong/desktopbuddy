@@ -22,6 +22,7 @@ export const defaultAiConfig: AiProviderConfig = {
   lastValidatedAt: undefined,
   memoryEnabled: false,
   personaPreset: 'gentle',
+  maxHistoryMessages: 10,
   permissions: defaultPermissions
 };
 
@@ -40,7 +41,7 @@ function normalizePermissions(value: Partial<AiPermissionState> | undefined): Ai
 
 export function normalizeAiConfig(value: Partial<AiProviderConfig> | undefined): AiProviderConfig {
   const provider =
-    value?.provider === 'openaiCompatible' || value?.provider === 'mockEcho' || value?.provider === 'disabled'
+    value?.provider === 'openaiCompatible' || value?.provider === 'mockEcho' || value?.provider === 'disabled' || value?.provider === 'ollama'
       ? value.provider
       : defaultAiConfig.provider;
 
@@ -58,11 +59,18 @@ export function normalizeAiConfig(value: Partial<AiProviderConfig> | undefined):
           ? 'legacyPlaintext'
           : 'none';
 
+  const ollamaBaseUrl = 'http://localhost:11434/v1';
+  const ollamaModel = 'llama3';
+
   return {
     enabled: typeof value?.enabled === 'boolean' ? value.enabled : defaultAiConfig.enabled,
     provider,
-    baseUrl: typeof value?.baseUrl === 'string' && value.baseUrl.trim() ? value.baseUrl.trim() : defaultAiConfig.baseUrl,
-    model: typeof value?.model === 'string' && value.model.trim() ? value.model.trim() : defaultAiConfig.model,
+    baseUrl: typeof value?.baseUrl === 'string' && value.baseUrl.trim()
+      ? value.baseUrl.trim()
+      : provider === 'ollama' ? ollamaBaseUrl : defaultAiConfig.baseUrl,
+    model: typeof value?.model === 'string' && value.model.trim()
+      ? value.model.trim()
+      : provider === 'ollama' ? ollamaModel : defaultAiConfig.model,
     apiKey: legacyApiKey,
     encryptedApiKey,
     credentialState,
@@ -76,6 +84,10 @@ export function normalizeAiConfig(value: Partial<AiProviderConfig> | undefined):
       value?.personaPreset === 'gentle'
         ? value.personaPreset
         : defaultAiConfig.personaPreset,
+    maxHistoryMessages:
+      typeof value?.maxHistoryMessages === 'number'
+        ? Math.max(4, Math.min(50, Math.round(value.maxHistoryMessages)))
+        : defaultAiConfig.maxHistoryMessages,
     permissions: normalizePermissions(value?.permissions)
   };
 }

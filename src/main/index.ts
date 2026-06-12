@@ -39,6 +39,10 @@ import type {
 } from '../shared/types';
 import { getActiveWindowMetadata } from './activeWindowService';
 import { applyPetAction, applyPetBehaviorIntent, applyPetRuntimeEvent } from './behaviorEngine';
+import { animateBreathingFloat, springSnapTo, startPhysicsLoop } from './physicsAnimator';
+import { appendNotification, clearNotificationHistory, listNotificationHistory, notificationHistoryStats } from './notificationHistory';
+import { analyzeImage, saveGeneratedTheme, selectImageForAnalysis } from './themeGenerator';
+import { checkForUpdates, getLastCheck, openReleasePage, startAutoCheck, type UpdateInfo } from './versionChecker';
 import { loadAiConfig, normalizeAiConfig, saveAiConfig, setAiApiKey, toSafeAiConfig } from './aiConfigStore';
 import { addAiMemory, clearAiMemories, deleteAiMemory, listAiMemories, summarizeAiMemories } from './aiMemoryStore';
 import { AiOrchestrator } from './aiOrchestrator';
@@ -108,6 +112,7 @@ let settings: PetSettings = initialSettings;
 let aiConfig: AiProviderConfig = normalizeAiConfig(undefined);
 let isQuitting = false;
 let globalShortcutRegistered = false;
+let stopCurrentAnimation: (() => void) | undefined;
 const recentRendererErrors: string[] = [];
 const interactionCooldowns = new Map<string, number>();
 function isQuietNow() {
@@ -128,7 +133,8 @@ function isQuietNow() {
 
 const notificationQueue = new PetNotificationQueue({
   dispatch: (intent) => dispatchAiBehavior(intent),
-  isQuiet: isQuietNow
+  isQuiet: isQuietNow,
+  onFired: (item, firedAt) => appendNotification(item, firedAt)
 });
 const lifeRoutineScheduler = createLifeRoutineScheduler({
   getStats: () => stats,
@@ -451,7 +457,9 @@ function animateWindowTo(next: { x: number; y: number; width?: number; height?: 
   tick();
 }
 
-function finishDragRelease() {
+function finishDragRelease(vx = 0, vy = 0) {
+  stopCurrentAnimation?.();
+  stopCurrentAnimation = undefined;
   if (!mainWindow || mainWindow.isDestroyed()) {
     return;
   }
@@ -479,14 +487,37 @@ function finishDragRelease() {
     snapped = true;
   }
 
-  if (!snapped) {
-    target.y = Math.min(bottom, Math.max(area.y, bounds.y + 8));
+  if (snapped) {
+    stopCurrentAnimation = springSnapTo(mainWindow, target.x, target.y, bounds.width, bounds.height, area, 3, () => persist());
+  } else {
+    const speed = Math.sqrt(vx * vx + vy * vy);
+    if (speed > 50) {
+      stopCurrentAnimation = startPhysicsLoop(
+        mainWindow,
+        { x: bounds.x, y: bounds.y, vx, vy },
+        area,
+        bounds.width,
+        bounds.height,
+        {},
+        () => persist()
+      );
+    } else {
+      stopCurrentAnimation = startPhysicsLoop(
+        mainWindow,
+        { x: bounds.x, y: bounds.y, vx: 0, vy: 20 },
+        area,
+        bounds.width,
+        bounds.height,
+        { gravity: 600, restitution: 0.2, maxBounces: 1 },
+        () => persist()
+      );
+    }
   }
-
-  animateWindowTo(target, snapped ? 7 : 5);
 }
 
 function maybeRunIdleMicroMove(segmentId: string) {
+  stopCurrentAnimation?.();
+  stopCurrentAnimation = undefined;
   if (!mainWindow || mainWindow.isDestroyed() || settings.clickThrough || isQuietNow()) {
     return;
   }
@@ -498,10 +529,7 @@ function maybeRunIdleMicroMove(segmentId: string) {
   }
   const bounds = mainWindow.getBounds();
   const area = screen.getDisplayMatching(bounds).workArea;
-  const direction = Math.random() > 0.5 ? 1 : -1;
-  const nextX = Math.min(Math.max(bounds.x + direction * 18, area.x), area.x + area.width - bounds.width);
-  const nextY = Math.min(Math.max(bounds.y + (Math.random() > 0.5 ? 6 : -4), area.y), area.y + area.height - bounds.height);
-  animateWindowTo({ x: nextX, y: nextY }, 8);
+  stopCurrentAnimation = animateBreathingFloat(mainWindow, bounds.x, bounds.y, bounds.width, bounds.height, area, () => persist());
 }
 
 function buildPetMenu() {
@@ -633,7 +661,7 @@ async function openSettingsWindow() {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
 
@@ -696,7 +724,7 @@ async function openAiChatWindow() {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
 
@@ -757,7 +785,7 @@ async function openQuickMenuWindow() {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
 
@@ -790,7 +818,7 @@ async function openLive2DSpikeWindow() {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
 
@@ -833,7 +861,7 @@ async function selectScreenRegion() {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
 
@@ -1067,6 +1095,7 @@ function diagnosticsSnapshot(): DiagnosticsSnapshot {
       port: localEventServer.port()
     },
     notificationQueueLength: notificationQueue.length(),
+    notificationHistoryCount: notificationHistoryStats().count,
     recentRendererErrors,
     checkedAt: new Date().toISOString()
   };
@@ -1163,7 +1192,7 @@ async function createWindow() {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
 
@@ -1212,10 +1241,11 @@ async function createWindow() {
 }
 
 ipcMain.handle('pet:get-stats', () => stats);
-ipcMain.handle('pet:action', (_event, action: PetAction) => {
+ipcMain.handle('pet:action', (_event, action: PetAction, payload?: unknown) => {
   const next = updateStats(action);
   if (action === 'drag-end') {
-    finishDragRelease();
+    const vel = payload && typeof payload === 'object' ? (payload as { vx?: number; vy?: number }) : undefined;
+    finishDragRelease(vel?.vx ?? 0, vel?.vy ?? 0);
   }
   return next;
 });
@@ -1389,8 +1419,7 @@ ipcMain.handle('ai:list-validation-records', () => listAiValidationRecords());
 ipcMain.handle('ai:revoke-permission-record', (_event, id: string) => revokeAiPermissionRecord(id));
 ipcMain.handle('ai:select-screen-region-for-question', (_event, prompt: string) => answerSelectedScreenRegion(prompt));
 ipcMain.handle('ai:summarize-selected-file', () => summarizeSelectedFile());
-ipcMain.handle(
-  'ai:finish-screen-region-selection',
+ipcMain.handle('ai:finish-screen-region-selection',
   (_event, rect: { x: number; y: number; width: number; height: number } | null) => {
     if (pendingScreenRegionResolve) {
       pendingScreenRegionResolve(rect);
@@ -1401,6 +1430,47 @@ ipcMain.handle(
     }
   }
 );
+
+ipcMain.handle('notification:list-history', (_event, limit?: number) => listNotificationHistory(limit));
+ipcMain.handle('notification:clear-history', () => clearNotificationHistory());
+
+ipcMain.handle('theme:select-image', async () => {
+  try {
+    const parent = activeParentWindow();
+    const result = await selectImageForAnalysis(parent);
+    if (!result) return null;
+    return { imageDataUrl: result.imageDataUrl };
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : '图片选择失败。');
+  }
+});
+
+ipcMain.handle('theme:analyze-image', async (_event, imageDataUrl: string) => {
+  try {
+    return await analyzeImage(imageDataUrl, aiConfig);
+  } catch {
+    return { subject: '自定义角色', type: 'objectSpirit' as const, characteristics: '', dominantColor: '#6d7dfd', secondaryColor: '#1f2440' };
+  }
+});
+
+ipcMain.handle('theme:save-generated', async (_event, frames: Record<string, string>, analysis: { subject: string; type: string; characteristics: string; dominantColor: string; secondaryColor: string }) => {
+  try {
+    const typedAnalysis = {
+      ...analysis,
+      type: (['human', 'animal', 'plant', 'objectSpirit'].includes(analysis.type) ? analysis.type : 'objectSpirit') as 'human' | 'animal' | 'plant' | 'objectSpirit'
+    };
+    const summary = await saveGeneratedTheme(frames, typedAnalysis);
+    broadcastSettings();
+    updateSettings({ pet: summary.id });
+    return summary;
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : '主题生成失败。');
+  }
+});
+
+ipcMain.handle('update:check', async () => checkForUpdates());
+ipcMain.handle('update:get-last', () => getLastCheck() ?? null);
+ipcMain.handle('update:open-release', (_event, url?: string) => openReleasePage(url));
 
 ipcMain.handle('window:move-by', (_event, delta: { x: number; y: number }) => {
   if (!mainWindow) {
@@ -1436,6 +1506,7 @@ app.whenReady().then(() => {
     lifeRoutineScheduler.start();
     aiReminderRuntime.start();
     localEventServer.start();
+    startAutoCheck();
   });
 });
 
