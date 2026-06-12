@@ -327,7 +327,7 @@ type BehaviorIntent = {
 
 - 主题缺少行为映射：走主题 fallback。
 - fallback 仍缺失：回到 `idleMotion.default`。
-- Live2D 渲染失败：切换静态图或原型渲染器。
+- Live2D 渲染失败：显示资源缺失/加载失败提示，或使用主题包声明的静态降级预览。
 - AI 失败：输出 `aiError`，不循环重试。
 - 插件事件过载：合并同源事件，只显示最新状态。
 
@@ -335,7 +335,6 @@ type BehaviorIntent = {
 
 1. 先把当前 `idle/happy/sleepy/dragging/sleeping` 映射到通用行为语义。
 2. 把当前菜单动作改成产生 `BehaviorEvent`。
-3. 建立主题能力表，即使当前仍由 CSS/SVG 原型消费。
+3. 建立主题能力表，并由 Live2D renderer 消费解析后的 motion/expression。
 4. 添加 motionEnd/timeout 恢复逻辑。
 5. 加入作息调度器，但默认频率保守。
-

@@ -1,10 +1,12 @@
 import { app } from 'electron';
+import extractZip from 'extract-zip';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
   PetBehaviorIntent,
   PetMotionMappingValue,
   PetResolvedBehavior,
+  PetThemeImportResult,
   PetThemeHealthSummary,
   PetThemeManifest,
   PetThemeRuntimeAssets,
@@ -14,19 +16,42 @@ import type {
 } from '../shared/types';
 import { assetUrlFromPath } from './assetProtocol';
 
-export const DEFAULT_THEME_ID = 'silver-tabby-cat';
+export const DEFAULT_THEME_ID = 'hiyori-live2d';
 
 const legacyThemeToPet: Record<string, string> = {
-  sakura: 'silver-tabby-cat',
-  mint: 'cream-cat',
-  midnight: 'smoke-cat',
-  sunny: 'orange-white-cat'
+  sakura: DEFAULT_THEME_ID,
+  mint: 'wanko-live2d',
+  midnight: 'mark-live2d',
+  sunny: 'rice-live2d',
+  'silver-tabby-cat': DEFAULT_THEME_ID,
+  'cream-cat': 'wanko-live2d',
+  'smoke-cat': 'mark-live2d',
+  'orange-white-cat': 'rice-live2d'
 };
 
 let cachedThemes: PetThemeManifest[] | null = null;
+const themeMeta = new Map<
+  string,
+  {
+    origin: 'builtin' | 'user';
+    enabled: boolean;
+    importedAt?: string;
+    themeDir: string;
+    manifestPath: string;
+  }
+>();
+
+interface UserThemeMeta {
+  enabled: boolean;
+  importedAt: string;
+}
 
 function builtinThemesPath() {
   return path.join(app.getAppPath(), 'pets', 'builtin');
+}
+
+export function userThemesPath() {
+  return path.join(app.getPath('userData'), 'themes');
 }
 
 function live2DSpikeAssetDir() {
@@ -62,17 +87,49 @@ function readJsonFile(filePath: string): unknown {
   return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
 }
 
-function loadThemeFromFile(filePath: string): PetThemeManifest | null {
+function userThemeMetaPath(themeDir: string) {
+  return path.join(themeDir, '.desktopbuddy-theme.json');
+}
+
+function readUserThemeMeta(themeDir: string): UserThemeMeta {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(userThemeMetaPath(themeDir), 'utf8')) as Partial<UserThemeMeta>;
+    return {
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : false,
+      importedAt: typeof parsed.importedAt === 'string' ? parsed.importedAt : new Date().toISOString()
+    };
+  } catch {
+    return { enabled: false, importedAt: new Date().toISOString() };
+  }
+}
+
+function writeUserThemeMeta(themeDir: string, meta: UserThemeMeta) {
+  fs.mkdirSync(themeDir, { recursive: true });
+  fs.writeFileSync(userThemeMetaPath(themeDir), JSON.stringify(meta, null, 2), 'utf8');
+}
+
+function loadThemeFromFile(
+  filePath: string,
+  meta: { origin: 'builtin' | 'user'; enabled: boolean; importedAt?: string } = { origin: 'builtin', enabled: true }
+): PetThemeManifest | null {
   try {
     const parsed = readJsonFile(filePath);
-    return isThemeManifest(parsed) ? parsed : null;
+    if (!isThemeManifest(parsed)) {
+      return null;
+    }
+    themeMeta.set(parsed.id, {
+      ...meta,
+      themeDir: path.dirname(filePath),
+      manifestPath: filePath
+    });
+    return parsed;
   } catch {
     return null;
   }
 }
 
 function sortThemes(themes: PetThemeManifest[]) {
-  const order = [DEFAULT_THEME_ID, 'cream-cat', 'smoke-cat', 'orange-white-cat'];
+  const order = [DEFAULT_THEME_ID, 'wanko-live2d', 'rice-live2d', 'mark-live2d', 'haru-live2d'];
   return themes.sort((left, right) => {
     const leftIndex = order.indexOf(left.id);
     const rightIndex = order.indexOf(right.id);
@@ -94,14 +151,33 @@ export function loadThemes() {
     return cachedThemes;
   }
 
+  themeMeta.clear();
+
   try {
-    const themes = fs
+    const builtinThemes = fs
       .readdirSync(builtinThemesPath(), { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
-      .map((entry) => loadThemeFromFile(path.join(builtinThemesPath(), entry.name, 'theme.json')))
+      .map((entry) => loadThemeFromFile(path.join(builtinThemesPath(), entry.name, 'theme.json'), { origin: 'builtin', enabled: true }))
       .filter((theme): theme is PetThemeManifest => Boolean(theme));
 
-    cachedThemes = sortThemes(themes);
+    const builtinIds = new Set(builtinThemes.map((theme) => theme.id));
+    const userThemes = fs.existsSync(userThemesPath())
+      ? fs
+          .readdirSync(userThemesPath(), { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => {
+            const themeDir = path.join(userThemesPath(), entry.name);
+            const meta = readUserThemeMeta(themeDir);
+            return loadThemeFromFile(path.join(themeDir, 'theme.json'), {
+              origin: 'user',
+              enabled: meta.enabled,
+              importedAt: meta.importedAt
+            });
+          })
+          .filter((theme): theme is PetThemeManifest => theme !== null && !builtinIds.has(theme.id))
+      : [];
+
+    cachedThemes = sortThemes([...builtinThemes, ...userThemes]);
     return cachedThemes;
   } catch {
     cachedThemes = [];
@@ -109,17 +185,28 @@ export function loadThemes() {
   }
 }
 
+export function reloadThemes() {
+  cachedThemes = null;
+  return listThemes();
+}
+
 export function listThemes(): PetThemeSummary[] {
   return loadThemes().map((theme) => ({
+    origin: themeMeta.get(theme.id)?.origin ?? 'builtin',
+    enabled: themeMeta.get(theme.id)?.enabled ?? true,
+    importedAt: themeMeta.get(theme.id)?.importedAt,
+    themeDir: themeMeta.get(theme.id)?.themeDir,
     id: theme.id,
     displayName: theme.displayName,
     type: theme.type,
     renderer: theme.renderer,
     description: theme.description,
+    source: theme.source,
     model: theme.model,
     colors: theme.colors,
     capabilities: theme.capabilities,
     interactions: theme.interactions,
+    routine: theme.routine,
     health: summarizeValidation(validateTheme(theme.id))
   }));
 }
@@ -129,23 +216,70 @@ function resolveAssetPath(relativePath: string | undefined) {
     return undefined;
   }
 
+  if (path.isAbsolute(relativePath)) {
+    return relativePath;
+  }
+
+  const byTheme = Array.from(themeMeta.values()).find((meta) => {
+    const candidate = path.join(meta.themeDir, relativePath);
+    return fs.existsSync(candidate);
+  });
+  if (byTheme) {
+    return path.join(byTheme.themeDir, relativePath);
+  }
+
+  return path.join(app.getAppPath(), relativePath);
+}
+
+function resolveAssetPathForTheme(theme: PetThemeManifest | undefined, relativePath: string | undefined) {
+  if (!relativePath) {
+    return undefined;
+  }
+  if (path.isAbsolute(relativePath)) {
+    return relativePath;
+  }
+  const meta = theme ? themeMeta.get(theme.id) : undefined;
+  if (meta?.origin === 'user') {
+    return path.join(meta.themeDir, relativePath);
+  }
   return path.join(app.getAppPath(), relativePath);
 }
 
 export function getThemeRuntimeAssets(themeId: string | undefined): PetThemeRuntimeAssets {
-  const theme = getTheme(themeId);
+  const theme = themeId ? loadThemes().find((entry) => entry.id === themeId) ?? getTheme(themeId) : getTheme(themeId);
   const fallbackDir = live2DSpikeAssetDir();
-  const modelPath = resolveAssetPath(theme?.model?.model3);
-  const corePath = resolveAssetPath(theme?.model?.core) ?? path.join(fallbackDir, 'live2dcubismcore.min.js');
+  const modelPath = resolveAssetPathForTheme(theme, theme?.model?.model3);
+  const corePath = resolveAssetPathForTheme(theme, theme?.model?.core) ?? path.join(fallbackDir, 'live2dcubismcore.min.js');
+
+  let staticImageUrl: string | undefined;
+  let staticImages: Record<string, string> | undefined;
+  if (theme?.renderer === 'staticImage') {
+    const defaultImg = resolveAssetPathForTheme(theme, theme?.model?.defaultImage);
+    if (defaultImg) {
+      staticImageUrl = assetUrlFromPath(defaultImg);
+    }
+    if (theme?.model?.staticImages) {
+      staticImages = {};
+      for (const [key, relPath] of Object.entries(theme.model.staticImages)) {
+        const absPath = resolveAssetPathForTheme(theme, relPath);
+        if (absPath) {
+          staticImages[key] = assetUrlFromPath(absPath);
+        }
+      }
+    }
+  }
 
   return {
     themeId: theme?.id ?? DEFAULT_THEME_ID,
-    renderer: theme?.renderer ?? 'prototypeSvg',
+    renderer: theme?.renderer ?? 'live2d',
     assetDir: modelPath ? path.dirname(modelPath) : fallbackDir,
     coreUrl: corePath ? assetUrlFromPath(corePath) : undefined,
     modelUrl: modelPath ? assetUrlFromPath(modelPath) : undefined,
     coreExists: Boolean(corePath && fs.existsSync(corePath)),
-    modelExists: Boolean(modelPath && fs.existsSync(modelPath))
+    modelExists: Boolean(modelPath && fs.existsSync(modelPath)),
+    staticImageUrl,
+    staticImages,
+    layout: theme?.layout
   };
 }
 
@@ -169,6 +303,10 @@ function unique(values: string[]) {
   return Array.from(new Set(values.filter(Boolean))).sort((left, right) => left.localeCompare(right));
 }
 
+function isClock(value: unknown) {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
 function issue(
   issues: PetThemeValidationIssue[],
   severity: PetThemeValidationIssue['severity'],
@@ -177,6 +315,22 @@ function issue(
   issuePath?: string
 ) {
   issues.push({ severity, code, message, path: issuePath });
+}
+
+function resolveBehaviorRefMotion(theme: PetThemeManifest, behaviorRef: string | undefined, visited = new Set<string>()): string | undefined {
+  if (!behaviorRef || visited.has(behaviorRef)) {
+    return undefined;
+  }
+
+  visited.add(behaviorRef);
+  const [behavior, variant] = behaviorRef.split('.');
+  const motion = resolveMappingValue(theme.motions[behavior], variant);
+  if (motion) {
+    return motion;
+  }
+
+  const fallbackRef = theme.fallback.motion[behaviorRef] ?? theme.fallback.motion[behavior];
+  return resolveBehaviorRefMotion(theme, fallbackRef, visited);
 }
 
 function fileExists(filePath: string | undefined) {
@@ -307,14 +461,15 @@ export function summarizeValidation(result: PetThemeValidationResult): PetThemeH
 }
 
 export function validateTheme(themeId: string | undefined): PetThemeValidationResult {
-  const theme = getTheme(themeId);
+  const requestedTheme = themeId ? legacyThemeToPet[themeId] ?? themeId : undefined;
+  const theme = requestedTheme ? loadThemes().find((entry) => entry.id === requestedTheme) : getTheme(themeId);
   const issues: PetThemeValidationIssue[] = [];
 
   if (!theme) {
     issue(issues, 'error', 'invalid-manifest', '没有可用的内置主题。');
     return {
       themeId: themeId ?? DEFAULT_THEME_ID,
-      renderer: 'prototypeSvg',
+      renderer: 'live2d',
       status: 'invalid-manifest',
       ready: false,
       issues,
@@ -333,16 +488,77 @@ export function validateTheme(themeId: string | undefined): PetThemeValidationRe
   if (!theme.motions.idleMotion) {
     issue(issues, 'error', 'missing-idle-motion', '主题缺少 idleMotion 动作映射。', 'motions.idleMotion');
   }
+  if (!theme.source?.type || !theme.source?.license) {
+    issue(issues, 'warning', 'missing-source-license', '主题应声明 source.type 和 source.license，便于设置页展示来源与许可。', 'source');
+  }
   if (theme.capabilities.touchReaction && !theme.motions.touchReaction) {
     issue(issues, 'warning', 'missing-touch-motion', '主题声明支持触碰反馈，但没有 touchReaction 映射。', 'motions.touchReaction');
   }
   if (theme.capabilities.lifeRoutine && !theme.motions.lifeRoutine) {
     issue(issues, 'warning', 'missing-life-routine', '主题声明支持生活作息，但没有 lifeRoutine 映射。', 'motions.lifeRoutine');
   }
+  if (!Array.isArray(theme.interactions) || theme.interactions.length === 0) {
+    issue(issues, 'error', 'missing-interactions', 'P1 主题需要至少一个主题驱动互动入口。', 'interactions');
+  } else {
+    theme.interactions.forEach((interaction, index) => {
+      const issuePath = `interactions[${index}]`;
+      if (!interaction.id || !interaction.label || !interaction.behavior) {
+        issue(issues, 'error', 'invalid-interaction', '互动入口需要 id、label 和 behavior。', issuePath);
+        return;
+      }
+      if (typeof interaction.cooldownMs !== 'number' || interaction.cooldownMs < 0) {
+        issue(issues, 'warning', 'missing-interaction-cooldown', '互动入口应声明 cooldownMs，避免连续刷动作。', `${issuePath}.cooldownMs`);
+      }
+      if (!resolveBehaviorRefMotion(theme, interaction.behavior)) {
+        issue(
+          issues,
+          'error',
+          'missing-interaction-motion',
+          `互动行为没有可解析的动作映射：${interaction.behavior}`,
+          `${issuePath}.behavior`
+        );
+      }
+    });
+  }
+  if (theme.capabilities.lifeRoutine) {
+    const segments = theme.routine?.segments ?? [];
+    const requiredSegments = ['morning', 'focusTime', 'idleLong', 'night'];
+    if (theme.routine?.timezoneMode !== 'system') {
+      issue(issues, 'warning', 'invalid-routine-timezone', 'P1 作息应使用 system 时区模式。', 'routine.timezoneMode');
+    }
+    requiredSegments.forEach((segmentId) => {
+      if (!segments.some((segment) => segment.id === segmentId)) {
+        issue(issues, 'warning', 'missing-routine-segment', `P1 作息缺少片段：${segmentId}`, 'routine.segments');
+      }
+    });
+  }
+  theme.routine?.segments.forEach((segment, index) => {
+    if (segment.from && !isClock(segment.from)) {
+      issue(issues, 'error', 'invalid-routine-clock', `作息开始时间格式无效：${segment.from}`, `routine.segments[${index}].from`);
+    }
+    if (segment.to && !isClock(segment.to)) {
+      issue(issues, 'error', 'invalid-routine-clock', `作息结束时间格式无效：${segment.to}`, `routine.segments[${index}].to`);
+    }
+    if (segment.cooldownMs !== undefined && (typeof segment.cooldownMs !== 'number' || segment.cooldownMs < 0)) {
+      issue(issues, 'error', 'invalid-routine-cooldown', '作息 cooldownMs 必须是非负数字。', `routine.segments[${index}].cooldownMs`);
+    }
+    if (segment.afterMs !== undefined && (typeof segment.afterMs !== 'number' || segment.afterMs < 0)) {
+      issue(issues, 'error', 'invalid-routine-after', '作息 afterMs 必须是非负数字。', `routine.segments[${index}].afterMs`);
+    }
+    if (!resolveBehaviorRefMotion(theme, segment.behavior)) {
+      issue(
+        issues,
+        'error',
+        'missing-routine-motion',
+        `作息片段没有可解析的动作映射：${segment.behavior}`,
+        `routine.segments[${index}].behavior`
+      );
+    }
+  });
 
   if (theme.renderer === 'live2d') {
-    const corePath = resolveAssetPath(theme.model?.core);
-    const modelPath = resolveAssetPath(theme.model?.model3);
+    const corePath = resolveAssetPathForTheme(theme, theme.model?.core);
+    const modelPath = resolveAssetPathForTheme(theme, theme.model?.model3);
 
     if (!fileExists(corePath)) {
       issue(issues, 'error', 'missing-core', '缺少 live2dcubismcore.min.js。', 'model.core');
@@ -368,6 +584,21 @@ export function validateTheme(themeId: string | undefined): PetThemeValidationRe
     });
   }
 
+  if (theme.renderer === 'staticImage') {
+    const defaultImg = resolveAssetPathForTheme(theme, theme.model?.defaultImage);
+    if (!fileExists(defaultImg)) {
+      issue(issues, 'error', 'missing-default-image', '缺少 staticImage 默认图片。', 'model.defaultImage');
+    }
+    if (theme.model?.staticImages) {
+      for (const [key, relPath] of Object.entries(theme.model.staticImages)) {
+        const absPath = resolveAssetPathForTheme(theme, relPath);
+        if (!fileExists(absPath)) {
+          issue(issues, 'warning', 'missing-static-image', `静态图片 "${key}" 文件不存在：${relPath}`, `model.staticImages.${key}`);
+        }
+      }
+    }
+  }
+
   const status = healthStatusFromIssues(theme, issues);
 
   return {
@@ -387,7 +618,10 @@ export function normalizeThemeId(themeId: string | undefined) {
   const requestedTheme = themeId ? legacyThemeToPet[themeId] ?? themeId : undefined;
   const themes = loadThemes();
 
-  if (requestedTheme && themes.some((theme) => theme.id === requestedTheme)) {
+  if (
+    requestedTheme &&
+    themes.some((theme) => theme.id === requestedTheme && (themeMeta.get(theme.id)?.enabled ?? true))
+  ) {
     return requestedTheme;
   }
 
@@ -400,7 +634,11 @@ export function normalizeThemeId(themeId: string | undefined) {
 
 export function getTheme(themeId: string | undefined) {
   const normalized = normalizeThemeId(themeId);
-  return loadThemes().find((theme) => theme.id === normalized) ?? loadThemes()[0];
+  return (
+    loadThemes().find((theme) => theme.id === normalized && (themeMeta.get(theme.id)?.enabled ?? true)) ??
+    loadThemes().find((theme) => themeMeta.get(theme.id)?.origin === 'builtin') ??
+    loadThemes()[0]
+  );
 }
 
 function resolveMappingValue(mapping: PetMotionMappingValue | undefined, variant?: string): string | undefined {
@@ -449,10 +687,182 @@ export function resolveBehavior(themeId: string | undefined, intent: PetBehavior
 
   return {
     themeId: theme?.id ?? DEFAULT_THEME_ID,
-    renderer: theme?.renderer ?? 'prototypeSvg',
+    renderer: theme?.renderer ?? 'live2d',
     motion: motion ?? fallbackMotion,
     fallbackMotion,
     missingMotion: !motion,
     expression: intent.mood && theme?.expressions ? theme.expressions[intent.mood] : undefined
   };
+}
+
+const allowedThemeExtensions = new Set([
+  '.json',
+  '.moc3',
+  '.model3.json',
+  '.motion3.json',
+  '.exp3.json',
+  '.physics3.json',
+  '.pose3.json',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.txt',
+  '.md'
+]);
+
+function emptyValidation(themeId: string, message: string, code = 'import-failed'): PetThemeValidationResult {
+  return {
+    themeId,
+    renderer: 'live2d',
+    status: 'invalid-manifest',
+    ready: false,
+    issues: [{ severity: 'error', code, message }],
+    availableMotions: [],
+    availableExpressions: [],
+    checkedAt: new Date().toISOString()
+  };
+}
+
+function isAllowedThemeFile(filePath: string) {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('live2dcubismcore.min.js')) {
+    return true;
+  }
+  return Array.from(allowedThemeExtensions).some((extension) => lower.endsWith(extension));
+}
+
+function scanExtractedTheme(rootDir: string) {
+  const issues: PetThemeValidationIssue[] = [];
+  let totalSize = 0;
+  const visit = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      const relative = path.relative(rootDir, fullPath);
+      if (relative.startsWith('..') || path.isAbsolute(relative)) {
+        issues.push({ severity: 'error', code: 'unsafe-path', message: `不安全路径：${relative}` });
+        continue;
+      }
+      if (entry.name.startsWith('.') && entry.name !== '.desktopbuddy-theme.json') {
+        issues.push({ severity: 'error', code: 'hidden-file', message: `不允许隐藏文件：${relative}` });
+      }
+      if (entry.isSymbolicLink()) {
+        issues.push({ severity: 'error', code: 'symlink', message: `不允许符号链接：${relative}` });
+        continue;
+      }
+      if (entry.isDirectory()) {
+        visit(fullPath);
+        continue;
+      }
+      const stat = fs.statSync(fullPath);
+      totalSize += stat.size;
+      if (stat.size > 30 * 1024 * 1024) {
+        issues.push({ severity: 'error', code: 'file-too-large', message: `单文件超过 30MB：${relative}` });
+      }
+      if (!isAllowedThemeFile(relative)) {
+        issues.push({ severity: 'error', code: 'unsupported-file', message: `不支持的主题文件类型：${relative}` });
+      }
+      if (fullPath.toLowerCase().endsWith('.json') && /\bhttps?:\/\//i.test(fs.readFileSync(fullPath, 'utf8').slice(0, 4096))) {
+        issues.push({ severity: 'error', code: 'remote-resource', message: `不允许远程资源引用：${relative}` });
+      }
+    }
+  };
+
+  visit(rootDir);
+  if (totalSize > 80 * 1024 * 1024) {
+    issues.push({ severity: 'error', code: 'package-too-large', message: '主题包解压后超过 80MB。' });
+  }
+  return issues;
+}
+
+function findThemeRoot(extractedDir: string) {
+  const rootTheme = path.join(extractedDir, 'theme.json');
+  if (fs.existsSync(rootTheme)) {
+    return extractedDir;
+  }
+  const directories = fs.readdirSync(extractedDir, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  if (directories.length === 1) {
+    const candidate = path.join(extractedDir, directories[0].name);
+    if (fs.existsSync(path.join(candidate, 'theme.json'))) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+function copyThemeDirectory(sourceDir: string, targetDir: string) {
+  fs.rmSync(targetDir, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+  fs.cpSync(sourceDir, targetDir, { recursive: true });
+}
+
+export async function importThemeZip(zipPath: string): Promise<PetThemeImportResult> {
+  const tempDir = path.join(app.getPath('temp'), `desktopbuddy-theme-${Date.now()}`);
+  try {
+    fs.mkdirSync(tempDir, { recursive: true });
+    await extractZip(zipPath, { dir: tempDir });
+    const rootDir = findThemeRoot(tempDir);
+    if (!rootDir) {
+      const validation = emptyValidation('unknown', '主题包根目录或唯一顶层目录中没有 theme.json。', 'missing-theme-json');
+      return { ok: false, validation, issues: validation.issues };
+    }
+
+    const importIssues = scanExtractedTheme(rootDir);
+    const manifest = loadThemeFromFile(path.join(rootDir, 'theme.json'), { origin: 'user', enabled: false, importedAt: new Date().toISOString() });
+    if (!manifest) {
+      const validation = emptyValidation('unknown', 'theme.json 不是合法 Desktop Buddy 主题 manifest。', 'invalid-manifest');
+      return { ok: false, validation, issues: [...importIssues, ...validation.issues] };
+    }
+    const builtinIds = new Set(
+      fs
+        .readdirSync(builtinThemesPath(), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => loadThemeFromFile(path.join(builtinThemesPath(), entry.name, 'theme.json'), { origin: 'builtin', enabled: true })?.id)
+        .filter(Boolean)
+    );
+    if (builtinIds.has(manifest.id)) {
+      importIssues.push({ severity: 'error', code: 'builtin-id-conflict', message: `用户主题不能覆盖内置主题：${manifest.id}` });
+    }
+
+    const targetDir = path.join(userThemesPath(), manifest.id);
+    copyThemeDirectory(rootDir, targetDir);
+    writeUserThemeMeta(targetDir, { enabled: false, importedAt: new Date().toISOString() });
+    cachedThemes = null;
+    const validation = validateTheme(manifest.id);
+    const issues = [...importIssues, ...validation.issues];
+    const ok = !issues.some((entry) => entry.severity === 'error');
+    if (ok) {
+      writeUserThemeMeta(targetDir, { enabled: true, importedAt: new Date().toISOString() });
+      cachedThemes = null;
+    }
+    const summary = listThemes().find((theme) => theme.id === manifest.id);
+    return { ok, themeId: manifest.id, summary, validation: { ...validation, issues }, importPath: targetDir, issues };
+  } catch (error) {
+    const validation = emptyValidation('unknown', error instanceof Error ? error.message : '主题包导入失败。');
+    return { ok: false, validation, issues: validation.issues };
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+export function setUserThemeEnabled(themeId: string, enabled: boolean): PetThemeSummary | undefined {
+  loadThemes();
+  const meta = themeMeta.get(themeId);
+  if (!meta || meta.origin !== 'user') {
+    return undefined;
+  }
+  writeUserThemeMeta(meta.themeDir, { enabled, importedAt: meta.importedAt ?? new Date().toISOString() });
+  cachedThemes = null;
+  return listThemes().find((theme) => theme.id === themeId);
+}
+
+export function deleteUserTheme(themeId: string) {
+  loadThemes();
+  const meta = themeMeta.get(themeId);
+  if (!meta || meta.origin !== 'user') {
+    return false;
+  }
+  fs.rmSync(meta.themeDir, { recursive: true, force: true });
+  cachedThemes = null;
+  return true;
 }

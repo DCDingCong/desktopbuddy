@@ -34,6 +34,28 @@ function addIssue(issues, severity, code, message, issuePath) {
   issues.push({ severity, code, message, path: issuePath });
 }
 
+function isClock(value) {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+function resolveMappingValuesForBehavior(theme, behaviorRef) {
+  const [behavior, variant] = String(behaviorRef ?? '').split('.');
+  const mapping = theme.motions?.[behavior];
+  const direct =
+    variant && mapping && typeof mapping === 'object' && !Array.isArray(mapping)
+      ? collectMappingValues(mapping[variant])
+      : collectMappingValues(mapping);
+  if (direct.length > 0) {
+    return direct;
+  }
+
+  const fallbackRef = theme.fallback?.motion?.[behaviorRef] ?? theme.fallback?.motion?.[behavior];
+  if (!fallbackRef || fallbackRef === behaviorRef) {
+    return [];
+  }
+  return resolveMappingValuesForBehavior(theme, fallbackRef);
+}
+
 function validateReferencedFile(issues, baseDir, relativeFile, issuePath) {
   if (typeof relativeFile !== 'string' || !relativeFile) {
     return;
@@ -112,6 +134,67 @@ function validateTheme(themePath) {
 
   if (!theme.motions?.idleMotion) {
     addIssue(issues, 'error', 'missing-idle-motion', 'missing motions.idleMotion', 'motions.idleMotion');
+  }
+
+  if (!theme.source?.type || !theme.source?.license) {
+    addIssue(issues, 'warning', 'missing-source-license', 'theme should expose source.type and source.license for settings/debug UI', 'source');
+  }
+
+  if (!Array.isArray(theme.interactions) || theme.interactions.length === 0) {
+    addIssue(issues, 'error', 'missing-interactions', 'P1 themes need at least one theme-driven interaction', 'interactions');
+  } else {
+    theme.interactions.forEach((interaction, index) => {
+      const issuePath = `interactions[${index}]`;
+      if (!interaction?.id || !interaction?.label || !interaction?.behavior) {
+        addIssue(issues, 'error', 'invalid-interaction', 'interaction needs id, label and behavior', issuePath);
+        return;
+      }
+      if (typeof interaction.cooldownMs !== 'number' || interaction.cooldownMs < 0) {
+        addIssue(issues, 'warning', 'missing-interaction-cooldown', 'interaction should define cooldownMs to avoid repeated spam', `${issuePath}.cooldownMs`);
+      }
+      if (resolveMappingValuesForBehavior(theme, interaction.behavior).length === 0) {
+        addIssue(issues, 'error', 'missing-interaction-motion', `interaction behavior has no motion/fallback: ${interaction.behavior}`, `${issuePath}.behavior`);
+      }
+    });
+  }
+
+  if (theme.capabilities?.lifeRoutine) {
+    const segments = Array.isArray(theme.routine?.segments) ? theme.routine.segments : [];
+    const requiredSegments = ['morning', 'focusTime', 'idleLong', 'night'];
+    if (theme.routine?.timezoneMode !== 'system') {
+      addIssue(issues, 'warning', 'invalid-routine-timezone', 'routine.timezoneMode should be system in P1', 'routine.timezoneMode');
+    }
+    requiredSegments.forEach((segmentId) => {
+      if (!segments.some((segment) => segment.id === segmentId)) {
+        addIssue(issues, 'warning', 'missing-routine-segment', `P1 routine is missing segment: ${segmentId}`, 'routine.segments');
+      }
+    });
+  }
+
+  if (theme.routine?.segments) {
+    theme.routine.segments.forEach((segment, index) => {
+      if (segment.from && !isClock(segment.from)) {
+        addIssue(issues, 'error', 'invalid-routine-clock', `invalid routine from time: ${segment.from}`, `routine.segments[${index}].from`);
+      }
+      if (segment.to && !isClock(segment.to)) {
+        addIssue(issues, 'error', 'invalid-routine-clock', `invalid routine to time: ${segment.to}`, `routine.segments[${index}].to`);
+      }
+      if (segment.cooldownMs !== undefined && (typeof segment.cooldownMs !== 'number' || segment.cooldownMs < 0)) {
+        addIssue(issues, 'error', 'invalid-routine-cooldown', 'routine cooldownMs must be a non-negative number', `routine.segments[${index}].cooldownMs`);
+      }
+      if (segment.afterMs !== undefined && (typeof segment.afterMs !== 'number' || segment.afterMs < 0)) {
+        addIssue(issues, 'error', 'invalid-routine-after', 'routine afterMs must be a non-negative number', `routine.segments[${index}].afterMs`);
+      }
+      if (resolveMappingValuesForBehavior(theme, segment.behavior).length === 0) {
+        addIssue(
+          issues,
+          'error',
+          'missing-routine-motion',
+          `routine behavior has no motion/fallback: ${segment.behavior}`,
+          `routine.segments[${index}].behavior`
+        );
+      }
+    });
   }
 
   if (theme.renderer === 'live2d') {

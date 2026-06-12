@@ -5,6 +5,7 @@ import type { PetSettings, PetStats } from '../shared/types';
 import { initialStats, normalizePetSettings, normalizePetStats } from './petState';
 
 interface StoredState {
+  schemaVersion?: number;
   stats: PetStats;
   settings: PetSettings;
   bounds?: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>;
@@ -28,7 +29,7 @@ export function loadStoredState(): StoredState {
 
 export function saveStoredState(state: StoredState) {
   fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
-  fs.writeFileSync(stateFile(), JSON.stringify(state, null, 2), 'utf8');
+  fs.writeFileSync(stateFile(), JSON.stringify({ ...state, schemaVersion: 2 }, null, 2), 'utf8');
 }
 
 export function defaultBounds(width: number, height: number) {
@@ -49,6 +50,30 @@ export function keepWindowInWorkArea(window: BrowserWindow) {
     x: Math.min(Math.max(bounds.x, area.x), area.x + area.width - bounds.width),
     y: Math.min(Math.max(bounds.y, area.y), area.y + area.height - bounds.height)
   };
+
+  if (next.x !== bounds.x || next.y !== bounds.y) {
+    window.setBounds(next);
+  }
+}
+
+export function snapWindowToWorkAreaEdges(window: BrowserWindow, threshold: number) {
+  const bounds = window.getBounds();
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const right = area.x + area.width - bounds.width;
+  const bottom = area.y + area.height - bounds.height;
+  const next = { ...bounds };
+
+  if (Math.abs(bounds.x - area.x) <= threshold) {
+    next.x = area.x;
+  } else if (Math.abs(bounds.x - right) <= threshold) {
+    next.x = right;
+  }
+
+  if (Math.abs(bounds.y - area.y) <= threshold) {
+    next.y = area.y;
+  } else if (Math.abs(bounds.y - bottom) <= threshold) {
+    next.y = bottom;
+  }
 
   if (next.x !== bounds.x || next.y !== bounds.y) {
     window.setBounds(next);

@@ -28,8 +28,8 @@ interface PixiApplicationLike {
 }
 
 export interface Live2DRendererController {
-  playMotion: (group: string) => boolean;
-  playExpression: (id: string) => boolean;
+  playMotion: (group: string, priority?: 'normal' | 'interrupt') => boolean;
+  playExpression: (id: string, durationMs?: number) => boolean;
   resize: (width: number, height: number, size: number) => void;
   focus: (x: number, y: number) => void;
   dispose: () => void;
@@ -41,13 +41,34 @@ export interface Live2DRendererResult {
   message: string;
 }
 
+const FALLBACK_VIEWPORT = { width: 230, height: 292 };
+const MIN_VIEWPORT_SIZE = 16;
+
+function normalizeViewportSize(width: number, height: number, fallback = FALLBACK_VIEWPORT) {
+  const nextWidth = Number.isFinite(width) && width >= MIN_VIEWPORT_SIZE ? Math.round(width) : fallback.width;
+  const nextHeight = Number.isFinite(height) && height >= MIN_VIEWPORT_SIZE ? Math.round(height) : fallback.height;
+  return {
+    width: Math.max(MIN_VIEWPORT_SIZE, nextWidth),
+    height: Math.max(MIN_VIEWPORT_SIZE, nextHeight)
+  };
+}
+
+function getCanvasViewportSize(canvas: HTMLCanvasElement, fallback = FALLBACK_VIEWPORT) {
+  const parentRect = canvas.parentElement?.getBoundingClientRect();
+  return normalizeViewportSize(
+    parentRect?.width ?? canvas.clientWidth,
+    parentRect?.height ?? canvas.clientHeight,
+    fallback
+  );
+}
+
 const loadedScripts = new Set<string>();
 const loadingScripts = new Map<string, Promise<void>>();
 
 async function assertScriptReachable(src: string) {
   const response = await fetch(src, { cache: 'no-store' });
   if (!response.ok) {
-    throw new Error(`无法读取 live2dcubismcore.min.js（HTTP ${response.status}）`);
+    throw new Error(`无法读取 live2dcubismcore.min.js: HTTP ${response.status}`);
   }
 }
 
@@ -59,6 +80,11 @@ async function loadScriptOnce(src: string) {
   const pending = loadingScripts.get(src);
   if (pending) {
     await pending;
+    return;
+  }
+
+  if ((window as unknown as { Live2DCubismCore?: unknown }).Live2DCubismCore) {
+    loadedScripts.add(src);
     return;
   }
 
@@ -78,7 +104,7 @@ async function loadScriptOnce(src: string) {
     script.onerror = () => {
       loadingScripts.delete(src);
       script.remove();
-      reject(new Error(`无法加载 live2dcubismcore.min.js：${src}`));
+      reject(new Error(`无法加载 live2dcubismcore.min.js: ${src}`));
     };
     document.head.appendChild(script);
   });
@@ -94,47 +120,98 @@ async function loadScriptOnce(src: string) {
 
 function getModelBaseSize(model: Live2DModelLike): { width: number; height: number } {
   const candidates = [
-    {
-      width: model.internalModel?.width,
-      height: model.internalModel?.height
-    },
-    {
-      width: model.internalModel?.originalWidth,
-      height: model.internalModel?.originalHeight
-    },
-    {
-      width: model.width,
-      height: model.height
-    }
+    { width: model.internalModel?.width, height: model.internalModel?.height },
+    { width: model.internalModel?.originalWidth, height: model.internalModel?.originalHeight },
+    { width: model.width, height: model.height }
   ];
 
-  const selected = candidates.find((candidate): candidate is { width: number; height: number } => {
-      return (
+  return (
+    candidates.find(
+      (candidate): candidate is { width: number; height: number } =>
         typeof candidate.width === 'number' &&
         typeof candidate.height === 'number' &&
         candidate.width > 0 &&
         candidate.height > 0 &&
         Number.isFinite(candidate.width) &&
         Number.isFinite(candidate.height)
-      );
-    });
-
-  return selected ?? { width: 2, height: 2 };
+    ) ?? { width: 2, height: 2 }
+  );
 }
 
-function fitModel(model: Live2DModelLike, width: number, height: number, size: number) {
+function fitModel(model: Live2DModelLike, assets: PetThemeRuntimeAssets, width: number, height: number, size: number) {
   const safeWidth = Math.max(width, 1);
   const safeHeight = Math.max(height, 1);
   const modelSize = getModelBaseSize(model);
-  const baseScale = Math.min((safeWidth * 0.88) / modelSize.width, (safeHeight * 0.9) / modelSize.height);
+  const layout = assets.layout;
+  const padding = Math.max(0, Math.min(0.3, layout?.fitPadding ?? (size < 45 ? 0.12 : 0.06)));
+  const smallSizeGuard = size < 45 ? 0.78 : 1;
+  const baseScale =
+    Math.min((safeWidth * (1 - padding * 2)) / modelSize.width, (safeHeight * (0.94 - padding)) / modelSize.height) *
+    smallSizeGuard;
   const scale = baseScale * (size / 100);
+
   try {
     model.scale.set(scale);
-    model.x = safeWidth / 2;
-    model.y = safeHeight * 0.96;
+    model.x = safeWidth / 2 + (layout?.offsetX ?? 0);
+    model.y = safeHeight * 0.96 + (layout?.offsetY ?? 0);
   } catch {
-    // Pixi nulls transforms during destroy; late resize/frame callbacks should become no-ops.
+    // Late resize callbacks can fire after Pixi has already destroyed transforms.
   }
+}
+
+function createMotionQueue(model: Live2DModelLike, isDisposed: () => boolean) {
+  const queue: string[] = [];
+  let playing = false;
+
+  const playNext = () => {
+    const next = queue.shift();
+    if (!next || isDisposed()) {
+      playing = false;
+      return;
+    }
+    playing = true;
+    try {
+      model.motion?.(next);
+      window.setTimeout(playNext, 900);
+    } catch {
+      playing = false;
+    }
+  };
+
+  return (group: string, priority: 'normal' | 'interrupt' = 'normal') => {
+    if (priority === 'interrupt') {
+      queue.length = 0;
+      queue.unshift(group);
+    } else {
+      queue.push(group);
+    }
+    if (!playing) {
+      playNext();
+    }
+    return true;
+  };
+}
+
+function createExpressionPlayer(model: Live2DModelLike) {
+  let timer = 0;
+  return (id: string, durationMs = 1800) => {
+    if (timer) {
+      window.clearTimeout(timer);
+    }
+    try {
+      model.expression?.(id);
+      timer = window.setTimeout(() => {
+        try {
+          model.expression?.('');
+        } catch {
+          // Some Cubism models do not support clearing expressions with an empty id.
+        }
+      }, durationMs);
+      return true;
+    } catch {
+      return false;
+    }
+  };
 }
 
 export async function createLive2DRenderer(
@@ -155,31 +232,32 @@ export async function createLive2DRenderer(
     (window as unknown as { PIXI: unknown }).PIXI = PIXI;
     const { Live2DModel } = await import('pixi-live2d-display/cubism4');
     Live2DModel.registerTicker(PIXI.Ticker);
-    const initialWidth = canvas.clientWidth || 230;
-    const initialHeight = canvas.clientHeight || 292;
 
+    const initialSize = getCanvasViewportSize(canvas);
+    let viewportSize = initialSize;
     const app = new PIXI.Application({
       view: canvas,
       backgroundAlpha: 0,
-      transparent: true,
       autoStart: true,
       antialias: true,
       autoDensity: true,
       resolution: window.devicePixelRatio || 1,
-      width: initialWidth,
-      height: initialHeight
+      width: initialSize.width,
+      height: initialSize.height
     }) as unknown as PixiApplicationLike;
     const model = (await Live2DModel.from(assets.modelUrl, { autoInteract: true })) as unknown as Live2DModelLike;
     let disposed = false;
     let fitFrame = 0;
 
     model.anchor?.set(0.5, 1);
-    fitModel(model, initialWidth, initialHeight, size);
+    fitModel(model, assets, initialSize.width, initialSize.height, size);
     app.stage.addChild(model);
 
     fitFrame = window.requestAnimationFrame(() => {
       if (!disposed) {
-        fitModel(model, canvas.clientWidth || initialWidth, canvas.clientHeight || initialHeight, size);
+        const nextViewportSize = getCanvasViewportSize(canvas, viewportSize);
+        viewportSize = nextViewportSize;
+        fitModel(model, assets, nextViewportSize.width, nextViewportSize.height, size);
       }
     });
 
@@ -187,25 +265,15 @@ export async function createLive2DRenderer(
       status: 'ready',
       message: 'Live2D 模型已加载。',
       controller: {
-        playMotion: (group: string) => {
-          try {
-            model.motion?.(group);
-            return true;
-          } catch {
-            return false;
-          }
-        },
-        playExpression: (id: string) => {
-          try {
-            model.expression?.(id);
-            return true;
-          } catch {
-            return false;
-          }
-        },
+        playMotion: createMotionQueue(model, () => disposed),
+        playExpression: createExpressionPlayer(model),
         resize: (width: number, height: number, nextSize: number) => {
-          app.renderer.resize(width, height);
-          fitModel(model, width, height, nextSize);
+          if (disposed) {
+            return;
+          }
+          viewportSize = normalizeViewportSize(width, height, viewportSize);
+          app.renderer.resize(viewportSize.width, viewportSize.height);
+          fitModel(model, assets, viewportSize.width, viewportSize.height, nextSize);
         },
         focus: (x: number, y: number) => {
           model.focus?.(x, y);

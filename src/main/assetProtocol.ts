@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ASSET_PROTOCOL = 'desktopbuddy-asset';
+const APP_ASSET_HOST = 'app';
+const USER_DATA_ASSET_HOST = 'user-data';
 
 const contentTypes: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
@@ -28,29 +30,41 @@ protocol.registerSchemesAsPrivileged([
   }
 ]);
 
-function isInsideAppPath(filePath: string) {
-  const root = path.resolve(app.getAppPath());
+function isInsideRoot(filePath: string, rootPath: string) {
+  const root = path.resolve(rootPath);
   const resolved = path.resolve(filePath);
   return resolved === root || resolved.startsWith(`${root}${path.sep}`);
 }
 
-export function assetUrlFromPath(filePath: string) {
-  const relative = path.relative(app.getAppPath(), filePath);
-  const encodedPath = relative
+function encodeRelativePath(rootPath: string, filePath: string) {
+  return path
+    .relative(rootPath, filePath)
     .split(path.sep)
     .filter(Boolean)
     .map((part) => encodeURIComponent(part))
     .join('/');
-  return `${ASSET_PROTOCOL}://app/${encodedPath}`;
+}
+
+export function assetUrlFromPath(filePath: string) {
+  const resolvedPath = path.resolve(filePath);
+  const appPath = app.getAppPath();
+  const userDataPath = app.getPath('userData');
+
+  if (isInsideRoot(resolvedPath, userDataPath)) {
+    return `${ASSET_PROTOCOL}://${USER_DATA_ASSET_HOST}/${encodeRelativePath(userDataPath, resolvedPath)}`;
+  }
+
+  return `${ASSET_PROTOCOL}://${APP_ASSET_HOST}/${encodeRelativePath(appPath, resolvedPath)}`;
 }
 
 export function registerAssetProtocol() {
   protocol.handle(ASSET_PROTOCOL, async (request) => {
     const url = new URL(request.url);
     const relativePath = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
-    const filePath = path.resolve(app.getAppPath(), relativePath);
+    const rootPath = url.host === USER_DATA_ASSET_HOST ? app.getPath('userData') : app.getAppPath();
+    const filePath = path.resolve(rootPath, relativePath);
 
-    if (!isInsideAppPath(filePath) || !fs.existsSync(filePath)) {
+    if (!isInsideRoot(filePath, rootPath) || !fs.existsSync(filePath)) {
       return new Response('Not found', { status: 404 });
     }
 

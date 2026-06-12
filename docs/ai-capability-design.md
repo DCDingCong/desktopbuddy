@@ -101,7 +101,7 @@ AI 上下文分为基础上下文、宠物上下文、用户授权上下文和�
 ```json
 {
   "pet": {
-    "themeId": "silver-tabby-cat",
+    "themeId": "hiyori-live2d",
     "type": "animal",
     "currentBehavior": "idleMotion",
     "mood": "quiet",
@@ -385,4 +385,3 @@ type AiProvider = {
 - 外部 Agent 状态进入插件事件 API。
 - AI 可以解释任务状态，但工具执行仍经过确认。
 - MCP 能力按工具风险分级接入。
-
